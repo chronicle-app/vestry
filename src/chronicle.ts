@@ -1,13 +1,13 @@
 import { spawn } from 'node:child_process';
 import { VestryError } from './errors.js';
 
-// Chronicle reads the exports inside a package. Vestry runs its CLI and reads
+// Chronicle reads the exports in a folder. Vestry runs its CLI and reads
 // the JSON it prints: scan finds each export and the source that reads it,
 // survey counts what one export holds.
 export interface Measure { key: string; label: string; value: number; unit?: 'bytes' | 'seconds' }
 export interface KindSurvey { count: number; label?: string; earliest?: string; latest?: string; asOf?: string; measures?: Measure[]; byMonth?: Record<string, number> }
-export interface ScanRow { source: string; strategy: string; plugin: string; status: string; installed: boolean; root?: string; layout?: string; pluginVersion?: string; config: Record<string, unknown>; evidence?: { files?: string[] } }
-export interface SurveyRow { source: string; strategy: string; status?: string; pluginVersion?: string; survey: Record<string, KindSurvey> | null; error?: string }
+export interface ScanRow { source: string; strategy: string; plugin: string; status: string; installed: boolean; label?: string; root?: string; layout?: string; pluginVersion?: string; config: Record<string, unknown>; evidence?: { files?: string[] } }
+export interface SurveyRow { source: string; strategy: string; status?: string; root?: string; label?: string; pluginVersion?: string; survey: Record<string, KindSurvey> | null; error?: string }
 
 const install = 'Install it with `npm install -g @chronicle.app/cli`, then try again.';
 const kebab = (key: string) => key.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`);
@@ -45,6 +45,13 @@ export async function chronicleVersion(signal?: AbortSignal): Promise<string> {
 /** Each export Chronicle recognizes in a folder or zip, by the source that reads it. */
 export async function scanExports(target: string, signal?: AbortSignal): Promise<ScanRow[]> {
   return parse<ScanRow[]>(await run(['scan', target, ...quietly], signal));
+}
+/**
+ * Each export Chronicle finds at a path, or the one the path is in, with what
+ * it holds counted by record type. Chronicle binds each source's options itself.
+ */
+export async function surveyPath(path: string, signal?: AbortSignal): Promise<SurveyRow[]> {
+  return parse<SurveyRow[]>(await run(['survey', path, ...quietly], signal));
 }
 /** What one source would extract from an export, counted by record type. */
 export async function surveyExport(source: string, strategy: string, input: string, options: Record<string, unknown>, signal?: AbortSignal): Promise<SurveyRow> {

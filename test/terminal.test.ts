@@ -26,50 +26,50 @@ it('uses explicit color controls, NO_COLOR, and TTY defaults consistently', () =
 });
 
 it('answers help, an empty catalog, and mistakes with results a script can read', () => {
-  expect(cli(['unpack', '--help']).status).toBe(0);
-  expect(json(['list'])).toMatchObject({ status: 0, result: { command: 'list', packages: [] } });
-  const error = json(['move', 'example']);
+  expect(cli(['check', '--help']).status).toBe(0);
+  expect(json(['list'])).toMatchObject({ status: 0, result: { command: 'list', accessions: [] } });
+  const error = json(['show']);
   expect(error.status).toBe(2);
   expect(error.result.error.code).toBe('INVALID_ARGUMENT');
   const typo = json(['lst']);
   expect(typo.status).toBe(2);
   expect(typo.result.error.hint).toContain('`vestry list`');
+  expect(json(['create', 'files']).result.error.code).toBe('INVALID_ARGUMENT');
 });
 
-it('reports each stage of making a package, its contents, and the copy each command read', async () => {
+it('reports progress while taking a folder in, and finds the accession by number or path', async () => {
   await mkdir(join(root, 'files')); await writeFile(join(root, 'files/note'), 'Example bytes');
-  const made = events(['create', 'files', '--description', 'Notes', '--as', 'notes']);
-  expect(made.filter(e => e.type === 'progress').map(e => e.phase)).toEqual(expect.arrayContaining(['planned', 'building', 'verified', 'published']));
-  expect(made.at(-1)).toMatchObject({ type: 'result', result: { payloadFiles: 1, payloadBytes: '13' } });
-  expect(json(['list']).result.packages[0]).toMatchObject({ payloadFiles: 1, payloadBytes: '13', aliases: ['notes'] });
-  expect(json(['show', 'notes', '--offline']).result).toMatchObject({ payloadFiles: 1, payloadBytes: '13' });
-  // An alias resolves to the copy's path, and the result names the path.
-  const packed = json(['pack', 'notes']);
-  expect(packed.status, packed.stdout).toBe(0);
-  expect(packed.result).toMatchObject({ path: join(root, 'files'), representation: 'packed' });
-  const quiet = cli(['verify', 'notes', '--quiet']);
+  const taken = events(['accession', 'files', '--title', 'Notes']);
+  expect(taken[0]).toMatchObject({ type: 'progress', phase: 'started' });
+  expect(taken.at(-1)).toMatchObject({ type: 'result', result: { status: 'accessioned', files: 1, bytes: 13, title: 'Notes' } });
+  const { number } = taken.at(-1).result;
+  expect(json(['list']).result.accessions).toEqual([expect.objectContaining({ number, title: 'Notes', files: 1, availability: 'available' })]);
+  expect(json(['show', 'files']).result).toMatchObject({ number, files: 1, lastCheck: null });
+  const quiet = cli(['check', number, '--quiet']);
   expect(quiet.status).toBe(0);
   expect(quiet.stderr).toBe('');
+  expect(json(['show', number]).result.lastCheck).toMatchObject({ files: 1, problems: [] });
 });
 
 it('keeps raw escape codes off the terminal, and color only where asked', async () => {
   expect(cli(['list', '--color', 'always']).stdout).toContain('\x1b[');
   expect(cli(['list', '--color', 'never'], { FORCE_COLOR: '1' }).stdout).not.toContain('\x1b[');
   const forced = cli(['list', '--json', '--color', 'always'], { FORCE_COLOR: '1' });
-  expect(JSON.parse(forced.stdout)).toMatchObject({ schemaVersion: 1, command: 'list', packages: [] });
+  expect(JSON.parse(forced.stdout)).toMatchObject({ schemaVersion: 1, command: 'list', accessions: [] });
   expect(forced.stderr).toBe('');
   expect(cli(['list', '--events', '--color', 'always'], { FORCE_COLOR: '1' }).stdout).not.toContain('\x1b[');
-  // Text from a package or a path, printed or in a hint, can't drive the terminal.
+  // Text from the catalog or a path, printed or in a hint, can't drive the terminal.
   await mkdir(join(root, 'files')); await writeFile(join(root, 'files/note'), 'Example');
-  expect(cli(['create', 'files', '--description', 'Title\x1b[2J', '--json', '--quiet']).status).toBe(0);
-  const inspected = cli(['inspect', 'files', '--color', 'never', '--quiet']);
-  expect(inspected.status).toBe(0);
-  expect(inspected.stdout).not.toContain('\x1b');
+  expect(cli(['accession', 'files', '--title', 'Title\x1b[2J', '--json', '--quiet']).status).toBe(0);
+  for (const args of [['show', 'files'], ['list'], ['check', 'files']]) {
+    const shown = cli([...args, '--color', 'never', '--quiet']);
+    expect(shown.status).toBe(0);
+    expect(shown.stdout).not.toContain('\x1b');
+  }
   await mkdir(join(root, 'odd\x1b[2J')); await writeFile(join(root, 'odd\x1b[2J/note'), 'Example');
-  expect(cli(['create', 'odd\x1b[2J', '--quiet']).status).toBe(0);
-  const again = cli(['create', 'odd\x1b[2J', '--color', 'never']);
-  expect(again.status).not.toBe(0);
-  expect(again.stderr).not.toContain('\x1b');
+  const odd = cli(['show', 'odd\x1b[2J', '--color', 'never']);
+  expect(odd.status).toBe(4);
+  expect(odd.stderr).not.toContain('\x1b');
 });
 
 it('stops the progress timer when a command ends', () => {

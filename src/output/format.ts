@@ -3,8 +3,9 @@ import { isAbsolute, relative, sep } from 'node:path';
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
-/** A number grouped for reading: 1,240. */
-export const count = (n: number) => n.toLocaleString('en-US');
+const grouped = new Intl.NumberFormat('en-US');
+/** A number grouped for reading: 1,240. One formatter, made once: `toLocaleString` makes a new one each call. */
+export const count = (n: number) => grouped.format(n);
 
 /** A duration the way a person says it: 40ms, 4.2s, 12s, 3m 07s, 1h 02m. */
 export function duration(ms: number): string {
@@ -51,6 +52,18 @@ export const date = (d: Date) =>
 /** A local date, like 2026-07-15. */
 export const day = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
+/** How long ago, the way a person says it: just now, 4m ago, 3h ago, yesterday, 5 days ago, then the date. */
+export function ago(then: Date, now = new Date()): string {
+  const minutes = Math.floor((now.getTime() - then.getTime()) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 14) return days === 1 ? 'yesterday' : `${days} days ago`;
+  return `on ${day(then)}`;
+}
+
 /** At most `width` characters, an ellipsis marking the cut. */
 export const truncate = (text: string, width: number) =>
   text.length > width ? `${text.slice(0, Math.max(0, width - 1))}…` : text;
@@ -79,7 +92,7 @@ export function truncatePath(text: string, width: number): string {
 }
 
 /**
- * Text from a package, the catalog, or the filesystem, safe to print: control
+ * Text from a folder, the catalog, or the filesystem, safe to print: control
  * characters show as `\x1b`-style escapes, so nothing in them can drive the
  * terminal. Tabs and newlines stay.
  */

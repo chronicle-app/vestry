@@ -27,7 +27,7 @@ export type Status = 'success' | 'failure' | 'warning';
  * The first line of a command's result: its status, what happened, how long
  * it took, and where it went.
  *
- *   ✓ Package created  in 212ms  → ~/Archive/photos-2019
+ *   ✓ Accessioned as 2026.001  in 212ms
  */
 export function summary(
   { status, title, durationMs, output }: { status?: Status; title: string; durationMs?: number; output?: string },
@@ -84,11 +84,11 @@ export function wrap(text: string, width: number, { cut = true }: { cut?: boolea
 /**
  * What to do next, under the line it follows: a `↳` line per line of the
  * text, in plain sentences with commands inline. Wrapping never splits a
- * command, or cuts a path. A line that ends in a command (`To free the space:
- * \`vestry cleanup …\``) puts it on a line of its own, and a line that is
+ * command, or cuts a path. A line that ends in a command (`To take it in:
+ * \`vestry accession …\``) puts it on a line of its own, and a line that is
  * only a command, after one ending in a colon, lines up under it.
  *
- *   ↳ Run `vestry recover` to see what's unfinished.
+ *   ↳ Run `vestry list` to see your accessions.
  */
 export function hint(text: string, t: Tokens, width: number): string[] {
   const steps = text.split('\n').filter(step => step.trim() !== '');
