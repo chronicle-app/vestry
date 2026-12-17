@@ -164,10 +164,10 @@ are the first processors.
 In the Middle Ages an *arca* was a chest: the ark that carried every living
 thing through the flood, the ark that held the covenant, the strongbox where
 an abbey kept its charters. Hugh of St Victor, writing for his students,
-gave the word to the mind itself: wisdom is a treasure, and your heart is its
-arca. Knowledge stays, he said, when each thing is set in its place, by
-person, place, and time, the way a money-changer sorts his coins so he can
-lay his hand on any one of them.
+gave the word to the mind itself: knowledge is a treasury, and your heart is
+its strongbox, its *archa*. Knowledge stays, he said, when each thing is set
+in its place, by person, place, and time, the way a money-changer sorts his
+coins so he can lay his hand on any one of them.
 
 He wrote that as the preface to a chronicle. Arca does the same for your
 files, ahead of Chronicle: what each accession is, where it is, when it was
