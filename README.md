@@ -1,7 +1,7 @@
 # Arca
 
 [![npm](https://img.shields.io/npm/v/@chronicle.app/arca?label=npm)](https://www.npmjs.com/package/@chronicle.app/arca)
-[![CI](https://github.com/chronicle-app/vestry/actions/workflows/ci.yml/badge.svg)](https://github.com/chronicle-app/vestry/actions/workflows/ci.yml)
+[![CI](https://github.com/chronicle-app/arca/actions/workflows/ci.yml/badge.svg)](https://github.com/chronicle-app/arca/actions/workflows/ci.yml)
 
 A personal digital archiving CLI for sorting out your drives, taking in what
 you want to keep, and checking it over the years.

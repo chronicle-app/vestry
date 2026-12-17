@@ -14,11 +14,11 @@
   "author": "Andrew Louis",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/chronicle-app/vestry.git"
+    "url": "git+https://github.com/chronicle-app/arca.git"
   },
-  "homepage": "https://github.com/chronicle-app/vestry#readme",
+  "homepage": "https://github.com/chronicle-app/arca#readme",
   "bugs": {
-    "url": "https://github.com/chronicle-app/vestry/issues"
+    "url": "https://github.com/chronicle-app/arca/issues"
   },
   "publishConfig": {
     "access": "public"
