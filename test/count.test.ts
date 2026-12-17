@@ -7,7 +7,7 @@ import { canonical } from '../src/fs-util.js';
 
 // A stand-in for the chronicle command: it logs each call and answers as
 // Chronicle's JSON does, finding one export it reads, one it can't, and one
-// above the folder, which Vestry must not keep. FAKE_CHRONICLE_ROWS is what
+// above the folder, which Arca must not keep. FAKE_CHRONICLE_ROWS is what
 // scan finds instead, FAKE_CHRONICLE_FAIL names a command that fails, and
 // FAKE_CHRONICLE_OLD answers as a Chronicle from before scan and survey.
 const fake = `#!/usr/bin/env node
@@ -37,14 +37,14 @@ else console.log(JSON.stringify([{ source: args[1], strategy: value('--strategy'
 
 let root: string, source: string, bin: string, log: string, home: string;
 beforeEach(async () => {
-  root = await canonical(await mkdtemp(join(tmpdir(), 'vestry-count-')));
+  root = await canonical(await mkdtemp(join(tmpdir(), 'arca-count-')));
   source = join(root, 'source'); bin = join(root, 'bin'); log = join(root, 'chronicle.log'); home = join(root, 'records');
   await mkdir(join(source, 'export'), { recursive: true }); await mkdir(join(source, 'old')); await mkdir(bin);
   await writeFile(join(source, 'export', 'notes.json'), '[]'); await writeFile(join(source, 'old', 'notes.xml'), '<notes/>');
   await writeFile(join(bin, 'chronicle'), fake); await chmod(join(bin, 'chronicle'), 0o755); await writeFile(log, '');
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
-const run = (args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, ['bin/vestry.js', ...args, '--home', home],
+const run = (args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, ['bin/arca.js', ...args, '--home', home],
   { encoding: 'utf8', env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, FAKE_CHRONICLE_LOG: log, TZ: 'UTC', ...env } });
 const cli = (args: string[], env: Record<string, string> = {}) => {
   const child = run([...args, '--json'], env);
@@ -79,7 +79,7 @@ it('counts each export Chronicle finds in an accession, and keeps its readers un
 
 it('says when Chronicle is missing, and records what it couldn\'t count', async () => {
   const { number } = cli(['accession', source]).result;
-  const missing = spawnSync(process.execPath, ['bin/vestry.js', 'count', number, '--home', home, '--json'], { encoding: 'utf8', env: { ...process.env, PATH: join(root, 'empty') } });
+  const missing = spawnSync(process.execPath, ['bin/arca.js', 'count', number, '--home', home, '--json'], { encoding: 'utf8', env: { ...process.env, PATH: join(root, 'empty') } });
   expect(missing.status).toBe(4);
   expect(JSON.parse(missing.stdout).error).toMatchObject({ code: 'CHRONICLE_UNAVAILABLE', hint: expect.stringContaining('npm install -g @chronicle.app/cli') });
   const old = cli(['count', number], { FAKE_CHRONICLE_OLD: '1' });
@@ -94,5 +94,5 @@ it('says when Chronicle is missing, and records what it couldn\'t count', async 
   const other = join(root, 'other'); await mkdir(other);
   const refused = cli(['count', other]);
   expect(refused.status).toBe(4);
-  expect(refused.result.error).toMatchObject({ code: 'REFERENCE_UNAVAILABLE', hint: expect.stringContaining('`vestry accession') });
+  expect(refused.result.error).toMatchObject({ code: 'REFERENCE_UNAVAILABLE', hint: expect.stringContaining('`arca accession') });
 });

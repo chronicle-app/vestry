@@ -1,5 +1,5 @@
 /**
- * Full-screen views, like `vestry survey`, draw their own colors rather than
+ * Full-screen views, like `arca survey`, draw their own colors rather than
  * writing escape codes. These are the roles `tokens` has, as colors, and the
  * lines a screen is built from. Each kind of text has one look, so what you
  * read first is what matters: the title, then values, then the labels and

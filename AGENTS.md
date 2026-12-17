@@ -11,9 +11,9 @@ authored by the human running the tool.
 
 ## Project
 
-Vestry is a TypeScript CLI (ESM, Node 22.13+) for surveying drives, taking
+Arca is a TypeScript CLI (ESM, Node 22.13+) for surveying drives, taking
 folders into a local catalog as accessions with every file's fingerprint,
-checking them, and preserving them in Porter. Entry point is `bin/vestry.js`,
+checking them, and preserving them in Porter. Entry point is `bin/arca.js`,
 which loads the built `dist/src/cli.js`.
 
 ```sh
@@ -25,12 +25,14 @@ npm run build
 
 ## Conventions
 
-- Keep `README.md` short. Detailed behavior belongs in `vestry COMMAND --help`,
+- Keep `README.md` short. Detailed behavior belongs in `arca COMMAND --help`,
   not in docs files. Do not add a `docs/` directory.
-- On-disk names and digest prefixes use `vestry-`, never `catalog-`.
+- On-disk names and digest prefixes use `arca-`, never `catalog-`. Two
+  formats from when Arca was Vestry keep their names, since they're hashed
+  into what's stored: `vestry-folder-v1` tips and `vestry-tip-v1` manifests.
 - Nothing on disk changes. Survey, intake, accession, check, count, and
-  preserve only read the folders they're given; what Vestry knows of them
-  lives in the catalog, `vestry-catalog.sqlite`.
+  preserve only read the folders they're given; what Arca knows of them
+  lives in the catalog, `arca-catalog.sqlite`.
 - A BagIt bag is a folder like any other, recognized the way an export is.
   Don't give bags commands or a catalog of their own.
 - Run the full test suite before committing. If a test fails only under
@@ -42,7 +44,7 @@ npm run build
 
 ## Output
 
-Vestry looks and reads like Chronicle. Messages are Chronicle's
+Arca looks and reads like Chronicle. Messages are Chronicle's
 `@chronicle.app/logging` events: a `kind`, a `level`, a plain `message`, and
 a `hint`. `src/output/` is a port of Chronicle's `apps/cli/src/output/`,
 without chalk: the blocks, and the pretty and plain sinks that render those
@@ -63,7 +65,7 @@ codes anywhere else.
   A path goes last and prints whole. Notes about rows, like what failed, go
   under the table.
 - **Errors** read `✗ Error: <message>`, with what to do as a `↳` hint below.
-  Throw a `VestryError` (or `usage`, `integrity`, `conflict`) with the hint as
+  Throw an `ArcaError` (or `usage`, `integrity`, `conflict`) with the hint as
   its last argument; it shows in `--json` errors as `hint` too.
 - **Color only carries meaning** (`tokens`): status (`success`, `danger`,
   `warning`), `strong`, `muted`, one `accent` for live elements, and cyan for
@@ -100,17 +102,17 @@ them the way a person who knows the tool would say it out loud.
 - **The error says what happened** in a few words, with no period and no
   advice: `Unknown command lst`, `Not a folder: ~/Archive/photos`.
 - **The hint is one or two plain sentences**, ending in a period, with
-  commands inline in backticks: "Run `vestry list` to see your accessions."
+  commands inline in backticks: "Run `arca list` to see your accessions."
   "Use `--json` for one result, or `--events` for progress as well." "Did
-  you mean `vestry list`?" A sentence that ends in a command puts it on a
+  you mean `arca list`?" A sentence that ends in a command puts it on a
   line of its own.
 - **Commands are real and runnable as printed**: fill in the path or ID you
   have. Placeholders only for what the person alone knows (`PATH`, `DIR`).
-  `Terminal` adds the `--home` a person passed to each vestry command in a
+  `Terminal` adds the `--home` a person passed to each arca command in a
   hint, so don't write "with the same --home".
 - **Use plain verbs and contractions**: run, use, pass, pick, keep. Not
   "ensure", "retain", "proceed", "utilize", "is not supported by".
-- **Don't describe the program** ("Vestry will…", "it reads") or narrate
+- **Don't describe the program** ("Arca will…", "it reads") or narrate
   ("Preparing the following…"). State the fact: "Nothing on disk changes."
 - **Don't join phrases with `·` or `;`** in a message; write two sentences.
 

@@ -3,7 +3,7 @@ import { lstat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { preservedOf, withAccession } from './accessions.js';
 import { Catalog, type Accession } from './catalog/db.js';
-import { VestryError, usage } from './errors.js';
+import { ArcaError, usage } from './errors.js';
 import { homePath, type Context } from './home.js';
 import { bytes, count, plural, tilde } from './output/index.js';
 import { cidOf, loadPorter, manifestOf } from './preserve.js';
@@ -50,7 +50,7 @@ async function rootOf(catalog: Catalog, context: Options): Promise<string> {
   if (!context.porter && named.length > 1) throw usage(`Accessions are in ${count(named.length)} Porter stores`, 'Pass `--porter DIR` to pick one.');
   const root = context.porter ? resolve(context.porter) : named[0] ?? (await loadPorter()).defaultRoot();
   if (!(await lstat(root).catch(() => undefined))?.isDirectory()) {
-    throw new VestryError('RESOURCE_UNAVAILABLE', `Porter's folder isn't there: ${tilde(root)}`, 4, { porter: root }, 'Run `vestry preserve` to put your accessions in Porter.');
+    throw new ArcaError('RESOURCE_UNAVAILABLE', `Porter's folder isn't there: ${tilde(root)}`, 4, { porter: root }, 'Run `arca preserve` to put your accessions in Porter.');
   }
   return root;
 }
@@ -175,12 +175,12 @@ class Grown {
 }
 
 /**
- * What Vestry has in Porter, as a tree for the survey's map: each accession
+ * What Arca has in Porter, as a tree for the survey's map: each accession
  * a folder, holding its files as it names them, at the size of their blobs.
  * A blob is counted once, under the first accession that has it, so the
- * whole comes to what Vestry takes up there. Blobs from files no accession
+ * whole comes to what Arca takes up there. Blobs from files no accession
  * has now go under Earlier files. Blobs the catalog has no file for aren't
- * Vestry's, and only their size is told. Nothing can be marked.
+ * Arca's, and only their size is told. Nothing can be marked.
  */
 export async function storeMap(context: Options = {}): Promise<Session> {
   const home = homePath(context.home), catalog = Catalog.open(home);
@@ -219,7 +219,7 @@ export async function storeMap(context: Options = {}): Promise<Session> {
       choices.knowAccessions(taken);
       const walk = { root: link(top), walkedAt: new Date().toISOString(), ms: 0, cached: false };
       return { home, walk, choices, rewalk: async () => walk, fixed: { told: [
-        [bytes(top.bytes), 'in Porter'], [count(held), plural('accessions', held)], ...(other ? [[bytes(other), 'not Vestry\'s'] as [string, string]] : []),
+        [bytes(top.bytes), 'in Porter'], [count(held), plural('accessions', held)], ...(other ? [[bytes(other), 'not Arca\'s'] as [string, string]] : []),
       ] } };
     } finally { porter.close(); }
   } finally { catalog.close(); }

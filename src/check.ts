@@ -2,7 +2,7 @@ import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Catalog, type Accession, type Copy } from './catalog/db.js';
 import { copyAvailability, folderOf, readFolder, withAccession } from './accessions.js';
-import { VestryError } from './errors.js';
+import { ArcaError } from './errors.js';
 import { homePath, type Context } from './home.js';
 import { count } from './output/index.js';
 import { cidOf, each, loadPorter, type File, type PorterStore } from './preserve.js';
@@ -115,7 +115,7 @@ async function checkCopy(a: Accession, copy: Copy, siblings: Copy[], catalog: Ca
       found = context.full ? await readFolder(a, copy, catalog, context) : await lookAtFolder(copy, catalog);
     } catch (error) {
       // A folder that's there but on another drive than the copy was recorded on.
-      if (!(error instanceof VestryError) || error.code !== 'STATE_CONFLICT') throw error;
+      if (!(error instanceof ArcaError) || error.code !== 'STATE_CONFLICT') throw error;
       return { ...base, status: 'unplugged', problems: [] };
     }
   }

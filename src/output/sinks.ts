@@ -5,7 +5,7 @@ import { glyphs } from './glyphs.js';
 import { LiveView, type ProgressFields } from './live.js';
 import type { Tokens } from './tokens.js';
 
-/** Scopes that are vestry itself, and don't need naming. */
+/** Scopes that are arca itself, and don't need naming. */
 const HOST = new Set(['cli']);
 
 /** Space between a line and the time at its right edge. */

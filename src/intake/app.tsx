@@ -174,7 +174,7 @@ function card(item: Item, d: number, intake: Intake): Line[] {
         ...(state ? [{ text: `  ${state}`, fg: here ? ink.muted : ink.warning }] : [])], d));
     }
     out.push(...screen.note(known.preserved === 'yes' ? 'Preserved: a remote has a checked copy.' : known.preserved === 'local' ? 'In Porter, waiting on a remote.'
-      : `Not in Porter yet. \`vestry preserve ${known.number}\` puts it there.`, d));
+      : `Not in Porter yet. \`arca preserve ${known.number}\` puts it there.`, d));
   }
   const leftOut = item.listing?.leftOut ?? [];
   if (leftOut.length) {
@@ -251,7 +251,7 @@ function why(node: Node, item: Item, intake: Intake, d: number): Line[] {
     say(inside ? `What it points to is in ${name}, so that's taken in anyway.` : `What it points to isn't in ${name}. To keep that, take it in on its own.`, ink.muted);
   } else if (o.reason === 'another drive') {
     say(`Another drive is mounted here, so its files aren't taken in with ${name}. Survey it on its own:`);
-    out.push(screen.command(`vestry survey ${pathArg(abs)}`, d));
+    out.push(screen.command(`arca survey ${pathArg(abs)}`, d));
   } else if (o.reason === 'not a file') {
     say('It\'s not a regular file but something like a socket or a device, so it has no bytes to keep.');
   } else if (o.reason === 'unreadable') {

@@ -8,7 +8,7 @@ import { folderHashes, tipOf } from '../src/intake/tip.js';
 
 let root: string, home: string, drive: string;
 beforeEach(async () => {
-  root = await canonical(await mkdtemp(join(tmpdir(), 'vestry-intake-')));
+  root = await canonical(await mkdtemp(join(tmpdir(), 'arca-intake-')));
   home = join(root, 'home'); drive = join(root, 'drive');
   await mkdir(join(drive, 'School', 'year1'), { recursive: true }); await mkdir(join(drive, 'School', 'cache'));
   await writeFile(join(drive, 'School', 'year1', 'essay.txt'), 'essay one');
@@ -22,7 +22,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-const run = (...args: string[]) => spawnSync(process.execPath, ['bin/vestry.js', ...args, '--home', home], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
+const run = (...args: string[]) => spawnSync(process.execPath, ['bin/arca.js', ...args, '--home', home], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
 const cli = (...args: string[]) => { const child = run(...args, '--json'); return { ...child, result: JSON.parse(child.stdout) }; };
 /** Marks as a survey writes them, older spellings and all. */
 async function mark(...marks: { path: string; choice?: string; note?: string; at?: string }[]) {
@@ -112,7 +112,7 @@ it('stops at a file it can\'t read, unless told to leave it out', async () => {
   const stopped = cli('accession', join(drive, 'Locked'));
   expect(stopped.status).toBe(4);
   expect(stopped.result.error).toMatchObject({ code: 'FILES_UNREAD', unread: [{ path: 'a.txt', reason: 'unreadable' }] });
-  expect(stopped.result.error.hint).toContain(`vestry accession ${join(drive, 'Locked')} --leave-out`);
+  expect(stopped.result.error.hint).toContain(`arca accession ${join(drive, 'Locked')} --leave-out`);
   const left = cli('accession', join(drive, 'Locked'), '--leave-out');
   expect(left.result).toMatchObject({ status: 'accessioned', files: 1, leftOut: [{ path: 'a.txt', reason: 'unreadable' }] });
 });
@@ -162,7 +162,7 @@ it('shows a folder that\'s an accession in survey, with its number', async () =>
 
 it('lists accessions, and says when an accession\'s folder isn\'t there', async () => {
   expect(cli('list').result).toMatchObject({ accessions: [] });
-  expect(await lstat(join(home, 'vestry-catalog.sqlite')).catch(() => undefined)).toBeUndefined();
+  expect(await lstat(join(home, 'arca-catalog.sqlite')).catch(() => undefined)).toBeUndefined();
   const accessioned = cli('accession', join(drive, 'School')).result;
   expect(cli('list').result.accessions).toEqual([expect.objectContaining({ number: accessioned.number, name: 'School', location: join(drive, 'School'), files: 3, availability: 'available' })]);
   await rename(join(drive, 'School'), join(drive, 'School, moved'));

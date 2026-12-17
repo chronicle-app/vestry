@@ -1,6 +1,6 @@
-# Vestry
+# Arca
 
-[![npm](https://img.shields.io/npm/v/@chronicle.app/vestry?label=npm)](https://www.npmjs.com/package/@chronicle.app/vestry)
+[![npm](https://img.shields.io/npm/v/@chronicle.app/arca?label=npm)](https://www.npmjs.com/package/@chronicle.app/arca)
 [![CI](https://github.com/chronicle-app/vestry/actions/workflows/ci.yml/badge.svg)](https://github.com/chronicle-app/vestry/actions/workflows/ci.yml)
 
 A personal digital archiving CLI for sorting out your drives, taking in what
@@ -17,17 +17,14 @@ they are, and nothing on disk changes.
 To try it without installing:
 
 ```sh
-npx @chronicle.app/vestry --help
+npx @chronicle.app/arca --help
 ```
 
-To install the `vestry` command:
+To install the `arca` command:
 
 ```sh
-npm install -g @chronicle.app/vestry
+npm install -g @chronicle.app/arca
 ```
-
-The bare npm name is blocked by the registry's similarity check for now; a
-request to release it is pending.
 
 ## Usage
 
@@ -36,7 +33,7 @@ up space. Mark each place take in, unsure, ignore, or dispose later, and add
 notes.
 
 ```sh
-vestry survey /Volumes/Backup
+arca survey /Volumes/Backup
 ```
 
 **Take in what you marked.** `intake` goes through the folders marked
@@ -45,9 +42,9 @@ folder in directly. A folder with the same files as an accession, such as one
 on a NAS, is recorded as another copy of it.
 
 ```sh
-vestry intake                                  # go through what's waiting
-vestry intake --fingerprint                    # read the files ahead of time
-vestry accession /Volumes/Backup/School        # accessioned as 2026.001
+arca intake                                  # go through what's waiting
+arca intake --fingerprint                    # read the files ahead of time
+arca accession /Volumes/Backup/School        # accessioned as 2026.001
 ```
 
 **Find it again, and check it.** `list` shows every accession and whether its
@@ -55,17 +52,17 @@ folder is there. `check` reads every file again and tells a damaged file from
 one that was changed.
 
 ```sh
-vestry list
-vestry show 2026.001
-vestry edit 2026.001 --title "School work"
-vestry check 2026.001
+arca list
+arca show 2026.001
+arca edit 2026.001 --title "School work"
+arca check 2026.001
 ```
 
 **Count what's inside.** `count` asks [Chronicle](#chronicle) which exports an
 accession holds and how many records each has, over which years.
 
 ```sh
-vestry count 2026.001
+arca count 2026.001
 ```
 
 **Preserve it.** `preserve` puts an accession's files in Porter, Chronicle's
@@ -73,9 +70,9 @@ blob store, to copy on to a remote. `check` with no accession looks over
 every one, in its folder and in Porter.
 
 ```sh
-vestry preserve 2026.001
-vestry check
-vestry store                # what's taking up space in Porter
+arca preserve 2026.001
+arca check
+arca store                # what's taking up space in Porter
 ```
 
 Add `--json` to any command for scripts.
@@ -100,10 +97,10 @@ whether the bag is complete.
 **The catalog is separate from the files.** It lives outside your archive, in
 the platform's application-data directory:
 
-| macOS | `~/Library/Application Support/Vestry` |
+| macOS | `~/Library/Application Support/Arca` |
 | --- | --- |
-| Linux | `$XDG_DATA_HOME/vestry` or `~/.local/share/vestry` |
-| Windows | `%APPDATA%\Vestry` |
+| Linux | `$XDG_DATA_HOME/arca` or `~/.local/share/arca` |
+| Windows | `%APPDATA%\Arca` |
 
 Pass `--home DIR` to use a different one. Survey marks, notes, and every
 accession exist only there, so back it up too.
@@ -125,7 +122,7 @@ accession exist only there, so back it up too.
 | `forget ACCESSION` | Take an accession out of the catalog. Its folder stays as it is |
 
 `ACCESSION` is an accession number, like 2026.001, or the path of its folder.
-Run `vestry COMMAND --help` for options.
+Run `arca COMMAND --help` for options.
 
 Common options:
 
@@ -139,7 +136,7 @@ Common options:
 
 ## Chronicle
 
-Vestry is the intake layer for [Chronicle](https://chronicle.app)
+Arca is the intake layer for [Chronicle](https://chronicle.app)
 ([source](https://github.com/chronicle-app/chronicle/)), which turns personal
 data exports into a searchable, connected history. Each works without the
 other. `survey` and `count` run Chronicle to find the exports in a folder and
@@ -156,7 +153,7 @@ mounted somewhere else. Group accessions into collections, and add to one
 over time.
 
 **Later.** Processing. Attach code to an accession and run it against a
-checked copy. Vestry records each run and its outputs but never lets a
+checked copy. Arca records each run and its outputs but never lets a
 processor touch the files. [Chronicle's source plugins](https://github.com/chronicle-app/chronicle#sources)
 are the first processors.
 
@@ -164,19 +161,17 @@ are the first processors.
 
 ## The name
 
-The vestry of an English parish church began as its wardrobe: the room where
-the vestments and the plate were kept. But it became known for the chest that
-sat in it. From 1538 every parish had to keep a register of baptisms,
-marriages, and burials in
-[a locked coffer](https://tudortreasures.net/thomas-cromwell-and-the-parish-registry/),
-and the coffer soon held
-[the surveys of church land and the minutes of what the parish had decided](https://www.whodoyouthinkyouaremagazine.com/tutorials/religious/parish-chest).
-The vestry was where you went to find out what the parish owned, where it was,
-and what had been done about it.
+In the Middle Ages an *arca* was a chest: the ark that carried every living
+thing through the flood, the ark that held the covenant, the strongbox where
+an abbey kept its charters. Hugh of St Victor, writing for his students,
+gave the word to the mind itself: wisdom is a treasure, and your heart is its
+arca. Knowledge stays, he said, when each thing is set in its place, by
+person, place, and time, the way a money-changer sorts his coins so he can
+lay his hand on any one of them.
 
-That is the job this tool takes on. Your files stay on whatever disks you
-choose. Vestry keeps the account: what each accession is, where it is, when it
-was last checked, and what has been done with it.
+He wrote that as the preface to a chronicle. Arca does the same for your
+files, ahead of Chronicle: what each accession is, where it is, when it was
+last checked, and what has been done with it.
 
 ## Develop
 

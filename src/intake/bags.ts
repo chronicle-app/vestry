@@ -39,7 +39,7 @@ export async function bagsIn(root: string, files: ListedFile[]): Promise<Bag[]> 
       else bag.matched++;
     }
     const payload = files.filter(f => f.path.startsWith(inBag('data/')));
-    // A bag Vestry packed keeps its payload in data.zip, where the manifest's files can't be compared.
+    // A bag Arca packed keeps its payload in data.zip, where the manifest's files can't be compared.
     if (!payload.length && byPath.has(inBag('data.zip')) && bag.missing === bag.files) {
       Object.assign(bag, { status: 'packed', missing: 0, examples: [] });
       continue;

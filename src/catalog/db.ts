@@ -130,7 +130,7 @@ const copyOf = (row: Row): Copy => ({
 const heldOf = (row: Row): Held => ({ drive: String(row.drive), path: String(row.path), location: String(row.location), hash: String(row.hash), number: String(row.number), within: String(row.within), at: String(row.at) });
 
 /**
- * The catalog of accessions, in `vestry-catalog.sqlite` in Vestry's folder:
+ * The catalog of accessions, in `arca-catalog.sqlite` in Arca's folder:
  * every accessioned file by its path and fingerprint, and the fingerprints
  * read so far, so a file isn't read twice. Safe to open from several
  * processes at once.
@@ -147,7 +147,7 @@ export class Catalog {
 
   static open(home: string): Catalog {
     mkdirSync(home, { recursive: true });
-    const db = new DatabaseSync(join(home, 'vestry-catalog.sqlite'));
+    const db = new DatabaseSync(join(home, 'arca-catalog.sqlite'));
     db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON; PRAGMA synchronous = NORMAL;');
     db.exec(SCHEMA);
     db.prepare("INSERT INTO meta (key, value) VALUES ('schemaVersion', '2') ON CONFLICT DO NOTHING").run();
