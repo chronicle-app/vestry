@@ -13,7 +13,7 @@ export const conflict = (message: string, hint?: string) => new VestryError('STA
 export function diagnostic(error: unknown): VestryError {
   if (error instanceof VestryError) return error;
   const e = error as NodeJS.ErrnoException;
-  if (e?.name === 'AbortError') return new VestryError('INTERRUPTED', 'Interrupted', 130, {}, 'Run `vestry recover` to see what was left unfinished.');
+  if (e?.name === 'AbortError') return new VestryError('INTERRUPTED', 'Interrupted', 130, {}, 'Fingerprints read so far are kept. Run it again to pick up where it stopped.');
   if (['EEXIST', 'ENOTEMPTY'].includes(e?.code ?? '')) return conflict(e.message);
   if (['ENOENT', 'ENODEV', 'EACCES', 'EPERM'].includes(e?.code ?? '')) return new VestryError('RESOURCE_UNAVAILABLE', e.message, 4);
   return new VestryError('EXECUTION_FAILED', e?.message ?? String(error), 1);

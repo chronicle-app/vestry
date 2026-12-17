@@ -1,92 +1,37 @@
 import { createLogger, type Logger, type Sink } from '@chronicle.app/logging';
-import type { Operation, Phase } from './operations.js';
 import packageInfo from '../package.json' with { type: 'json' };
 import { COMMANDS, EVERYDAY, GLOBAL_FLAGS, MORE, type Flag } from './help.js';
+import { STATES, LABEL } from './survey/choices.js';
 import {
-  bytes, card, clean, colorEnabled, createSink, count, date, day, definitions, glyphs, heading, hint, line, paragraph, pathArg, plural, relativePath, summary, table, tilde, tildes, tokens,
-  type ColorMode, type ProgressFields, type Segment, type Status, type Style, type Tokens,
+  bytes, card, clean, colorEnabled, createSink, count, date, day, definitions, glyphs, heading, hint, line, paragraph, pathArg, plural, summary, table, tilde, tildes, tokens,
+  type ColorMode, type ProgressFields, type Segment, type Tokens,
 } from './output/index.js';
 
 export { colorEnabled, type ColorMode } from './output/index.js';
 
 type Result = Record<string, any>;
 
-const shortId = (id: unknown) => String(id ?? '').split(':').at(-1)!.slice(0, 12);
-const readable = (value: unknown) => clean(value).replaceAll('-', ' ');
 /** A path as a person reads it, safe to print. */
 const where = (path: unknown) => tilde(clean(path));
-/** A path in a line about what's happening: from here, when it's below here. */
-const here = (path: unknown) => relativePath(clean(path));
 /** When something happened, in local time to the minute. */
 const when = (iso: unknown) => iso ? date(new Date(String(iso))) : 'never';
-/** Where an export starts in the payload, the same for every copy and form. */
-const exportRoot = (root: unknown) => `data/${clean(root)}`;
-const format = (representation: unknown) => representation === 'packed' ? 'packed (data.zip)' : representation === 'expanded' ? 'expanded (data/)' : undefined;
-const contents = (result: Result) => result.payloadFiles === undefined ? undefined
-  : `${count(Number(result.payloadFiles))} ${plural('files', Number(result.payloadFiles))}, ${bytes(result.payloadBytes)}`;
-/** What a package is called: its aliases, or the start of its Content ID. */
-const named = (result: Result) => clean(result.aliases?.join(', ') || shortId(result.contentId ?? result.payloadDigest ?? result.packageDigest));
 /** A local date for a cell, like 2026-07-15, or - for none. */
 const dayOf = (iso: unknown) => iso ? day(new Date(String(iso))) : '-';
-/** A local date and time to the minute, as two cells. */
-const stamp = (iso: unknown) => iso ? date(new Date(String(iso))).split(' ') : ['-', '-'];
 /** A value as one cell, or - for none. */
 const cell = (value: unknown) => clean(value) || '-';
-/** Whether a copy is there, in a word; with --offline, an external copy isn't looked at. */
+/** Whether an accession's folder is there, in a word. */
 const state = (availability: unknown) => availability === 'not-checked-offline' ? 'unchecked' : cell(availability);
-/** What a copy is to its package: the main copy, another copy, or one in Vestry's cache. */
-const role = (location: Result, main: unknown) => location.path === main ? 'main' : location.storage && location.storage !== 'external' ? clean(location.storage) : 'copy';
-/** The copies a package still has. */
-const kept = (locations: Result[]) => locations.filter(location => location.state !== 'evicted' && location.availability !== 'evicted');
-/** Paths padded to a column, unless one is so long the rest would trail off after it. */
-const column = (texts: string[]) => {
-  const widest = Math.max(0, ...texts.map(text => text.length));
-  return texts.map(text => widest <= 60 ? text.padEnd(widest) : text);
-};
-/** How a copy's availability looks: its glyph, and a word for anything but available. */
-function availability(value: unknown, t: Tokens): [Segment, ...Segment[]] {
-  if (value === 'available') return [[glyphs.success, t.success]];
-  if (['unavailable', 'changed', 'failed'].includes(String(value))) return [[glyphs.failure, t.danger], [`  ${readable(value)}`, t.danger]];
-  if (value === 'not-checked-offline') return [[glyphs.bullet, t.muted], ['  not checked offline', t.muted]];
-  return [[glyphs.warning, t.warning], [`  ${readable(value)}`, t.warning]];
-}
+/** A local date from a time in ms, or - for none. */
+const dayMs = (ms: unknown) => ms === undefined || ms === null ? '-' : day(new Date(Number(ms)));
+/** When a folder's files were modified, as one day or a span of them. */
+const span = (oldest: string, newest: string) => oldest === '-' ? undefined : oldest === newest ? oldest : `${oldest} to ${newest}`;
+/** Where an export or a bag starts in an accession's folder: `.` for the folder itself. */
+const placeIn = (path: unknown) => clean(path) || '.';
 /** A measure as one word, like conversations=482 or calls=12h. */
 function measure(m: Result): string {
   const value = Number(m.value), hours = value / 3600;
   const shown = m.unit === 'bytes' ? bytes(value).replace(' ', '') : m.unit === 'seconds' ? (hours >= 1 ? `${Math.round(hours)}h` : `${Math.round(value / 60)}m`) : String(value);
   return `${clean(m.label ?? m.key).replaceAll(' ', '-')}=${shown}`;
-}
-
-/** What a result that reports something done is titled. */
-function title(command: string, result: Result, subcommand?: string): string {
-  if (command === 'recover') return result.status === 'lock-released' ? 'Lock released' : result.status === 'discarded' ? 'Operation discarded' : result.status === 'interrupted' ? 'Operation still unfinished' : 'Operation recovered';
-  if (command === 'cache') return subcommand === 'evict' ? 'Cached copy evicted' : subcommand === 'unpin' ? 'Copy unpinned' : result.pinned ? 'Offline copy pinned' : 'Local copy ready';
-  const titles: Record<string, string> = {
-    eject: 'Package ejected', edit: 'Catalog updated', check: 'Integrity verified', verify: 'Integrity verified', inspect: 'Integrity verified',
-    cp: 'Package copied', mv: 'Package moved', move: 'Package moved', cleanup: 'Recovery copy removed', create: 'Package created', seal: 'Package sealed',
-    pack: 'Package packed', unpack: 'Package unpacked', register: 'Package registered', gather: 'Draft created', describe: 'Description updated',
-  };
-  if (command === 'forget') return result.forgot === 'copy' ? 'Copy forgotten' : 'Package forgotten';
-  return titles[command] ?? 'Done';
-}
-
-/** What an operation is about to do, for the log. */
-function planned(op: Operation): string | undefined {
-  const [from, to] = [here(op.source), here(op.destination)];
-  const inPlace = op.inPlace || op.destination === op.source;
-  switch (op.kind) {
-    case 'create': return inPlace ? `Packaging ${from} in place` : `Packaging ${from} as ${to}`;
-    case 'import-zip': return `Packaging ${from} as ${to}`;
-    case 'seal': return `Packaging the draft ${from} as ${to}`;
-    case 'copy': return `Copying ${from} to ${to}`;
-    case 'move': return `Moving ${from} to ${to}`;
-    case 'pack': return inPlace ? `Packing ${from} in place` : `Packing ${from} into ${to}`;
-    case 'unpack': return inPlace ? `Unpacking ${from} in place` : `Unpacking ${from} into ${to}`;
-    case 'eject': return `Ejecting ${from}`;
-    case 'cache-copy': return `Copying ${from} to the cache`;
-    case 'gather': return `Gathering files into ${to}`;
-    default: return undefined;
-  }
 }
 
 /** How each flag is typed, the long forms lined up when any flag has a short one: `-q, --quiet`, `    --home DIR`. */
@@ -109,7 +54,6 @@ export class Terminal {
   home?: string;
   quiet = false;
   private started = Date.now();
-  private seen = new Set<string>();
   private output?: { sink: Sink; logger: Logger };
   private progress?: ProgressFields;
 
@@ -168,27 +112,6 @@ export class Terminal {
     this.progress = undefined;
     this.output?.sink.flush?.();
   }
-  /** A fact worth a line in the log, once. */
-  private notice(message: string) {
-    if (this.seen.has(message)) return;
-    this.seen.add(message);
-    this.log.info(message);
-  }
-  reading(path: string) { this.notice(`Checking ${here(path)}`); }
-  found(path: string, discovery: string) {
-    const at = here(path);
-    this.notice(discovery === 'new' ? `Found a new package at ${at}` : discovery === 'additional-copy' ? `Found another copy at ${at}`
-      : discovery === 'possible-move' ? `Found ${at}, and its main copy is missing` : `Found ${at}`);
-  }
-  phase(phase: Phase, op: Operation) {
-    const zip = !!op.zipAdoption, inPlace = op.inPlace || op.destination === op.source;
-    if (phase === 'planned') { const text = planned(op); if (text) this.notice(text); }
-    else if (phase === 'building') this.activity(op.kind === 'pack' ? 'Packing and checking the replacement' : op.kind === 'unpack' ? 'Expanding and checking the replacement' : op.kind === 'import-zip' ? 'Reading the ZIP' : 'Building and checking the staged copy');
-    else if (phase === 'verified') this.notice(zip ? 'ZIP entries checked and manifests written' : 'Staged copy verified');
-    else if (phase === 'relocated') this.notice(zip ? 'Original ZIP moved into staging unchanged' : op.retainOriginal ? 'Original kept in a recovery folder' : 'Original set aside until the replacement is checked');
-    else if (phase === 'published') this.notice(inPlace ? 'Replacement published' : 'Copy published');
-    else if (phase === 'cleaning') this.activity('Removing the original');
-  }
   /** Something that went wrong but didn't stop the command. */
   warn(message: string, next?: string) {
     this.log.emit({ level: 'warn', kind: 'notice', message: tildes(clean(message)), ...(next && { hint: { action: this.next(next) } }) });
@@ -211,43 +134,20 @@ export class Terminal {
       return;
     }
     const list = (commands: string[]) => definitions(commands.map(c => ({
-      term: [[usageOf(c)[0].replace(/^vestry /, '').split(/ \[| --/)[0].replace('create DIR', 'create PATH'), t.command]] as Segment[],
+      term: [[usageOf(c)[0].replace(/^vestry /, '').split(/ \[| --/)[0], t.command]] as Segment[],
       text: COMMANDS[c].summary,
     })), t, width);
     this.print([
       heading(`Vestry ${packageInfo.version}`, t, width),
-      ...paragraph('Preserve files. Know where they live. Check them anytime.', t, width),
+      ...paragraph('Take in your files. Know where they are. Check them anytime.', t, width),
       ...section('Usage', [`  ${t.command('vestry <command> [flags]')}`]),
       ...section('Commands', list(EVERYDAY)),
       ...section('More commands', list(MORE)),
       ...global,
       '',
-      ...paragraph('PACKAGE is a path, an alias, or a Content ID or the start of one. A package detects damage; a second copy recovers from it. To package a draft, run `vestry create DRAFT --from-draft --output DIR`. The older names `verify`, `inspect`, `locate`, and `move` still work.', t, width),
+      ...paragraph('ACCESSION is an accession number, like 2026.001, or the path of its folder. Nothing on disk changes: the catalog keeps the account of your files.', t, width),
       '',
       ...paragraph('Add `--help` to any command to see its flags.', t, width),
-    ]);
-  }
-
-  plan(result: Result) {
-    const t = this.t;
-    const entries = [
-      ...result.reads.map((path: string) => ['Read', where(path)]),
-      ...result.writes.map((path: string, i: number) => [i === result.writes.length - 1 ? 'Catalog' : 'Write', where(path)]),
-      ['Staging', clean(result.staging)],
-      ['Space', clean(result.scratch)],
-      ...(result.moves ?? []).map((move: Result) => ['Move', `${where(move.from)} ${glyphs.arrow} ${where(move.to)}`]),
-      ...(result.retains ? [['Keep', clean(result.retains)]] : []),
-      ['Remove', result.deletes.length ? result.deletes.map(clean).join('\n') : 'nothing'],
-      ...result.limitations.map((note: string) => ['Note', clean(note)]),
-    ] as [string, string][];
-    this.print([line([['Preview', t.strong], [`  vestry ${clean(result.command)}, nothing changed`, t.muted]], this.width), ...card(entries, t, this.width, 2)]);
-  }
-
-  /** Finder files set aside before packaging, so a package doesn't hold them. */
-  private quarantine(reports: Result[], t: Tokens): string[] {
-    return reports.flatMap(report => [
-      line([[glyphs.warning, t.warning], [' '], [`${report.copyOnly ? 'Saved' : 'Moved'} ${count(report.files.length)} Finder ${plural('files', report.files.length)} aside`, t.strong]], this.width),
-      ...card([['Folder', where(report.directory)], ...report.files.map((file: string) => ['File', where(file)] as [string, string])], t, this.width, 2),
     ]);
   }
 
@@ -266,14 +166,6 @@ export class Terminal {
     return lines.map(text => ' '.repeat(indent) + text);
   }
 
-  /** A row per copy: what it is to the package, whether it's there, its form, and where. */
-  private copies(locations: Result[], main: unknown, _t: Tokens, { checked = false } = {}): string[] {
-    const copies = kept(locations), variants = new Set(copies.map(location => location.packageDigest)).size > 1;
-    const headings = ['copy', 'state', 'format', ...(checked ? ['checked'] : []), ...(variants ? ['digest'] : []), 'path'];
-    return this.rows(headings, copies.map(location => [role(location, main), state(location.availability), cell(location.representation),
-      ...(checked ? [dayOf(location.lastVerifiedAt)] : []), ...(variants ? [shortId(location.packageDigest)] : []), where(location.path)]), { muted: ['checked'], indent: 2 });
-  }
-
   /**
    * A row for each record type in the exports counted, one word to a cell so
    * grep and awk can read it, and a line for each export not counted.
@@ -281,31 +173,157 @@ export class Terminal {
   private surveyTable(readers: Result[], t: Tokens, indent = 0): { lines: string[]; uncounted: string[] } {
     const counted = readers.filter(r => r.outcome === 'counted'), several = counted.length > 1;
     const cells = counted.flatMap(reader => Object.entries(reader.survey as Record<string, Result>).map(([kind, part]) => [
-      clean(reader.source), ...(several ? [exportRoot(reader.root)] : []), clean(kind), String(part.count), dayOf(part.earliest), dayOf(part.latest),
+      clean(reader.source), ...(several ? [placeIn(reader.root)] : []), clean(kind), String(part.count), dayOf(part.earliest), dayOf(part.latest),
       [...(part.asOf ? [`as-of=${dayOf(part.asOf)}`] : []), ...(part.measures ?? []).map(measure)].join(' '),
     ]));
     const measured = cells.some(row => row.at(-1));
     const headings = ['source', ...(several ? ['export'] : []), 'kind', 'count', 'first', 'last', ...(measured ? ['measures'] : [])];
     const { lines, hidden } = cells.length ? table({ headings, cells: measured ? cells : cells.map(row => row.slice(0, -1)), numeric: headings.map(h => h === 'count') }, t, this.width - indent) : { lines: [], hidden: [] };
     const dropped = hidden.length ? this.hint(`The ${hidden.join(' and ')} ${plural('columns', hidden.length)} didn't fit. Widen the terminal, or use \`--json\`.`) : [];
-    return { lines: [...lines.map(text => ' '.repeat(indent) + text), ...dropped], uncounted: readers.filter(r => r.outcome !== 'counted').map(r => `${clean(r.source)} in ${exportRoot(r.root)}: ${clean(r.reason)}`) };
+    return { lines: [...lines.map(text => ' '.repeat(indent) + text), ...dropped], uncounted: readers.filter(r => r.outcome !== 'counted').map(r => `${clean(r.source)} in ${placeIn(r.root)}: ${clean(r.reason)}`) };
   }
 
-  result(command: string, result: Result, subcommand?: string) {
-    if (command === 'survey') {
+  result(command: string, result: Result) {
+    if (command === 'count') {
       const { lines, uncounted } = this.surveyTable(result.readers, this.t);
       this.print(lines);
       for (const note of uncounted) this.warn(note);
-      if (!result.readers.length) this.warn('Chronicle didn\'t recognize an export in this package', 'Run `chronicle sources --all` to see what it reads.');
+      if (!result.readers.length) this.warn(`Chronicle didn't recognize an export in ${clean(result.number)}`, 'Run `chronicle sources --all` to see what it reads.');
       return;
     }
-    const lines = command === 'scan' ? this.scan(result)
-      : Array.isArray(result.packages) ? this.packages(result.packages)
-      : Array.isArray(result.operations) ? this.operations(command, result.operations)
-      : Array.isArray(result.copies) ? this.cached(result.copies)
-      : this.details(command, result, subcommand);
-    if (result.quarantined?.length) lines.push('', ...this.quarantine(result.quarantined, this.t));
-    this.print(lines);
+    this.print(command === 'survey' ? this.surveyed(result)
+      : command === 'intake' ? (result.status === 'fingerprinted' ? this.fingerprinted(result) : result.status === 'intake' ? this.intook(result) : this.waiting(result))
+      : command === 'accession' ? this.accessioned(result)
+      : command === 'preserve' ? this.preserved(result)
+      : command === 'list' ? this.listed(result.accessions)
+      : command === 'show' ? this.shown(result)
+      : command === 'check' ? this.checked(result)
+      : command === 'store' ? this.stored(result)
+      : this.changed(command, result));
+  }
+
+  /** What a survey found: its size, how much is marked, and each choice, with notes under the table. */
+  private surveyed(result: Result): string[] {
+    const t = this.t, size = result.size, totals = result.bytes, marks = result.marks as Result[];
+    const out = [summary({ status: 'success', title: `Surveyed ${where(result.root)}`, durationMs: Date.now() - this.started }, t, Number.POSITIVE_INFINITY)];
+    out.push(...card([
+      ['Size', `${bytes(size.bytes)}, ${count(size.files)} ${plural('files', size.files)}, ${count(size.folders)} ${plural('folders', size.folders)}`],
+      ['Surveyed', `${result.percentSurveyed}%, ${bytes(totals.unsurveyed)} unsurveyed`],
+      ...STATES.filter(state => totals[state]).map(state => [state === 'accessioned' ? 'Accessioned' : LABEL[state][0].toUpperCase() + LABEL[state].slice(1), bytes(totals[state])] as [string, string]),
+      ['Walked', when(result.walkedAt)],
+    ], t, this.width, 2));
+    out.push(...this.section('Marks', this.rows(['mark', 'size', 'what', 'path'], marks.map(mark => [cell(mark.choice), mark.bytes === null ? '-' : bytes(mark.bytes).replace(' ', ''),
+      mark.files ? 'files' : 'folder', `${where(mark.path)}${mark.files ? '/' : ''}`]), { numeric: ['size'], indent: 2 })));
+    for (const mark of marks.filter(m => m.note)) out.push(line([['  '], [`${where(mark.path)}${mark.files ? '/' : ''}`, t.muted], ['  '], [clean(mark.note)]], Number.POSITIVE_INFINITY));
+    if (!marks.length) out.push(...this.hint('Nothing marked yet. In the map, press 1 for take in, 2 for unsure, 3 for ignore, or 4 for dispose later.'));
+    return out;
+  }
+
+  /** What's waiting for intake: a row per folder, plugged-in drives first, then notes and what to run. */
+  private waiting(result: Result): string[] {
+    const t = this.t, tasks = result.tasks as Result[];
+    const today = result.today.accessioned || result.today.held
+      ? [line([[`Today: ${count(result.today.accessioned)} accessioned, ${count(result.today.held)} already held`, t.muted]], Number.POSITIVE_INFINITY)] : [];
+    if (!tasks.length) return ['Nothing waiting for intake', ...today, ...this.hint('Mark folders take in or unsure in a survey: `vestry survey DIR`')];
+    const drives = new Set(tasks.map(task => task.drive)).size;
+    const out = [line([['Waiting for intake', t.strong], [`  ${count(tasks.length)} ${plural('folders', tasks.length)} on ${count(drives)} ${plural('drives', drives)}`, t.muted]], this.width), ...today];
+    const printed = (task: Result) => !task.available ? 'unplugged' : task.bytes ? `${Math.min(100, Math.floor(task.fingerprinted.bytes / task.bytes * 100))}%` : task.fingerprinted?.files ? 'some' : '0%';
+    out.push('', ...this.rows(['mark', 'drive', 'size', 'fingerprinted', 'marked', 'path'], tasks.map(task => [
+      LABEL[task.mark as keyof typeof LABEL].replaceAll(' ', '-'), cell(task.drive).replaceAll(' ', '-'), task.bytes === null ? '-' : bytes(task.bytes).replace(' ', ''), printed(task), dayOf(task.markedAt), where(task.path),
+    ]), { numeric: ['size', 'fingerprinted'], muted: ['marked'] }));
+    for (const task of tasks.filter(task => task.inside.length || task.note)) {
+      const inside = task.inside.length ? `${count(task.inside.length)} marked inside` : '';
+      out.push(line([[where(task.path), t.muted], ['  '], [[inside, task.note ? clean(task.note) : ''].filter(Boolean).join('. ')]], Number.POSITIVE_INFINITY));
+    }
+    const first = tasks.find(task => task.available);
+    if (first) out.push(...this.hint(`To take one in: \`vestry accession ${pathArg(first.path)}\``));
+    if (tasks.some(task => task.available && printed(task) !== '100%')) out.push(...this.hint('To fingerprint them first, while you do something else: `vestry intake --fingerprint`'));
+    if (tasks.some(task => !task.available)) out.push(...this.hint('Plug in the other drives to fingerprint what\'s on them.'));
+    return out;
+  }
+
+  /** What an intake screen did: what it took in and found held, what was marked, and what's still waiting. */
+  private intook(result: Result): string[] {
+    const t = this.t, taken = result.accessioned as Result[], held = result.held as Result[], marked = result.marked as Result[];
+    const out = [summary({ status: 'success', title: taken.length ? `Accessioned ${count(taken.length)} ${plural('folders', taken.length)}` : 'Intake closed', durationMs: Date.now() - this.started }, t, Number.POSITIVE_INFINITY)];
+    const byChoice = (choice: string) => marked.filter(m => m.choice === choice).length;
+    out.push(...card(([
+      ['Accessioned', taken.length ? `${count(taken.length)}, ${bytes(taken.reduce((n, a) => n + Number(a.bytes), 0))}` : undefined],
+      ['Copies', result.copies?.length ? `${count(result.copies.length)} recorded as copies of accessions` : undefined],
+      ['Held', held.length ? `${count(held.length)} already held by accessions` : undefined],
+      ['Marked', marked.length ? [['ignore', 'ignore'], ['dispose-later', 'dispose later']].filter(([c]) => byChoice(c)).map(([c, label]) => `${count(byChoice(c))} ${label}`).join(', ') : undefined],
+      ['Waiting', `${count(result.waiting)} ${plural('folders', result.waiting)}`],
+    ] as [string, string | undefined][]).filter((entry): entry is [string, string] => !!entry[1]), t, this.width, 2));
+    out.push(...this.section('Accessions', this.rows(['accession', 'status', 'files', 'size', 'path'], taken.map(a => [clean(a.number), cell(a.status), String(a.files), bytes(a.bytes).replace(' ', ''), where(a.path)]), { numeric: ['files', 'size'], indent: 2 })));
+    out.push(...this.section('Copies', this.rows(['accession', 'path'], ((result.copies ?? []) as Result[]).map(c => [clean(c.number), where(c.path)]), { indent: 2 })));
+    out.push(...this.section('Held', this.rows(['accession', 'as', 'path'], held.map(h => [clean(h.number), cell(h.within), where(h.path)]), { indent: 2 })));
+    const loose = new Set([...taken, ...((result.copies ?? []) as Result[])].filter(a => a.preserved === 'no').map(a => a.number)).size;
+    if (loose) out.push(...this.hint(`${count(loose)} ${loose === 1 ? 'accession isn\'t' : 'accessions aren\'t'} in Porter yet. To put ${loose === 1 ? 'it' : 'them'} there: \`vestry preserve\``));
+    const unrecorded = result.unrecorded?.length ?? 0;
+    if (unrecorded) out.push(...this.hint(`${count(unrecorded)} accepted ${plural('folders', unrecorded)} ${unrecorded === 1 ? 'wasn\'t recorded before intake closed. It\'s' : 'weren\'t recorded before intake closed. They\'re'} still waiting: \`vestry intake\``));
+    return out;
+  }
+
+  /** What fingerprinting read: totals, a row per folder, and what couldn't be read under the table. */
+  private fingerprinted(result: Result): string[] {
+    const t = this.t, folders = result.folders as Result[], unread: Result[] = folders.flatMap(f => (f.unread as Result[]).map(u => ({ ...u, folder: f.path })));
+    const out = [summary({ status: unread.length ? 'warning' : 'success', title: `Fingerprinted ${count(folders.length)} ${plural('folders', folders.length)}`, durationMs: Date.now() - this.started }, t, Number.POSITIVE_INFINITY)];
+    out.push(...card([
+      ['Files', `${count(result.files)} ${plural('files', result.files)}, ${bytes(result.bytes)}`],
+      ['Read', result.read.files === result.files ? 'all of them' : `${count(result.read.files)} ${plural('files', result.read.files)}, ${bytes(result.read.bytes)}. The rest had fingerprints already`],
+    ], t, this.width, 2));
+    out.push(...this.section('Folders', this.rows(['files', 'size', 'read', 'unread', 'path'], folders.map(f => [
+      String(f.files), bytes(f.bytes).replace(' ', ''), String(f.read.files), String(f.unread.length), where(f.path),
+    ]), { numeric: ['files', 'size', 'read', 'unread'], indent: 2 })));
+    for (const u of unread.slice(0, 3)) out.push(line([['  '], [glyphs.failure, t.danger], [' '], [where(`${u.folder}/${u.path}`)], [`  ${clean(u.reason)}`, t.muted]], Number.POSITIVE_INFINITY));
+    if (unread.length > 3) out.push(line([['  '], [`and ${count(unread.length - 3)} more`, t.muted]], Number.POSITIVE_INFINITY));
+    if (result.unplugged?.length) out.push(...this.hint(`${count(result.unplugged.length)} ${plural('folders', result.unplugged.length)} ${result.unplugged.length === 1 ? 'is' : 'are'} on drives that aren't plugged in.`));
+    return out;
+  }
+
+  /** What accessioning a folder came to: a new accession, a new tip for one, or a folder that's held already. */
+  private accessioned(result: Result): string[] {
+    const t = this.t, width = this.width;
+    const titles: Record<string, string> = { accessioned: `Accessioned as ${clean(result.number)}`, updated: `${clean(result.number)} updated`, unchanged: `${clean(result.number)} unchanged`, held: `Already held in ${clean(result.number)}`,
+      copy: `Recorded as a copy of ${clean(result.number)}`, behind: `${clean(result.number)} has changed since this copy` };
+    const out = [summary({ status: 'success', title: titles[result.status] ?? 'Done', durationMs: Date.now() - this.started }, t, width)];
+    const span = !result.oldest ? undefined : dayOf(result.oldest) === dayOf(result.newest) ? dayOf(result.oldest) : `${dayOf(result.oldest)} to ${dayOf(result.newest)}`;
+    out.push(...card(([
+      ['Name', clean(result.name)],
+      ['Title', result.title ? clean(result.title) : undefined],
+      ...(result.status === 'held' ? [['Held by', `${clean(result.number)} ${clean(result.heldBy)}${result.within ? `, as ${clean(result.within)}` : ''}, at ${where(result.heldAt)}`]] : []),
+      ...(result.status === 'copy' ? [['Copy of', `${clean(result.number)} ${clean(result.copyOf)}${result.behind ? ', as it was before it changed' : ''}`], ['Copies', `${count(result.copies)} folders`]] : []),
+      ['Location', where(result.path)],
+      ['Drive', clean(result.drive)],
+      ['Contents', `${count(result.files)} ${plural('files', result.files)}, ${bytes(result.bytes)}`],
+      ['Dates', span],
+      ['Tip', clean(result.tip)],
+      ['Read', result.read.files === result.files ? `${count(result.read.files)} ${plural('files', result.read.files)}` : `${count(result.read.files)} ${plural('files', result.read.files)}. ${count(result.known)} had fingerprints already`],
+      ['Weeded', result.weeded?.files ? `${count(result.weeded.files)} ${plural('files', result.weeded.files)} a computer made, ${bytes(result.weeded.bytes)}` : undefined],
+      ['Description', result.description ? clean(result.description) : undefined],
+    ] as [string, string | undefined][]).filter((entry): entry is [string, string] => !!entry[1]), t, width, 2));
+    const leftOut = result.leftOut as Result[];
+    out.push(...this.section('Left out', this.rows(['reason', 'path'], leftOut.slice(0, 10).map(item => [cell(item.reason).replaceAll(' ', '-'), clean(item.path)]), { indent: 2 })));
+    if (leftOut.length > 10) out.push(...this.hint(`And ${count(leftOut.length - 10)} more. Add \`--json\` to see them all.`));
+    if (result.overlap?.length) out.push(...this.section('Also in', this.rows(['accession', 'files', 'size'], (result.overlap as Result[]).map(o => [clean(o.number), String(o.files), bytes(o.bytes).replace(' ', '')]), { numeric: ['files', 'size'], indent: 2 })));
+    if (result.contains?.length) out.push(...this.section('Holds', this.rows(['accession', 'path'], (result.contains as Result[]).map(c => [clean(c.number), clean(c.within)]), { indent: 2 })));
+    out.push(...this.bags(result.bags ?? []));
+    return out;
+  }
+
+  /** The BagIt bags in an accession: a row each, with what its manifest makes of the files, and a few that aren't as it says. */
+  private bags(bags: Result[]): string[] {
+    const t = this.t;
+    const out = this.section('BagIt bags', this.rows(['status', 'files', 'differ', 'missing', 'unlisted', 'path'], bags.map(b => [
+      cell(b.status), String(b.files), String(b.mismatched), String(b.missing), String(b.unlisted), placeIn(b.path),
+    ]), { numeric: ['files', 'differ', 'missing', 'unlisted'], indent: 2 }));
+    const said: Record<string, string> = { mismatched: 'differs from its manifest', missing: 'isn\'t in the accession', unlisted: 'isn\'t in its manifest' };
+    for (const b of bags) for (const e of (b.examples as Result[]).slice(0, 3)) {
+      out.push(line([['  '], [glyphs.warning, t.warning], [' '], [`${b.path ? `${clean(b.path)}/` : ''}${clean(e.path)}`], [`  ${said[e.reason] ?? clean(e.reason)}`, t.muted]], Number.POSITIVE_INFINITY));
+    }
+    if (bags.some(b => b.status === 'damaged')) out.push(...this.hint('A file that differs from its bag\'s manifest was changed after the bag was made, or is damaged.'));
+    if (bags.some(b => b.status === 'packed')) out.push(...this.hint('A packed bag keeps its files in data.zip, so its manifest can\'t be compared with them.'));
+    return out;
   }
 
   /** A blank line, a title, and the lines under it; nothing when there are none. */
@@ -313,168 +331,236 @@ export class Terminal {
     return body.length ? ['', line([[name, this.t.strong], ...after], this.width), ...body] : [];
   }
 
-  private scan(result: Result): string[] {
-    const t = this.t, s = result.summary, issues = result.issues as Result[];
-    // Never cut: the folder is the point of the line.
-    const out = [summary({ status: issues.length ? 'warning' : 'success', title: `Scanned ${where(result.root)}`, durationMs: Date.now() - this.started }, t, Number.POSITIVE_INFINITY)];
-    // The counts as a column, the way Chronicle sums up a run.
-    const rows: [number, string, Style?][] = [
-      [s.verified, `${plural('copies', s.verified)} checked`],
-      [s.packages, `${plural('packages', s.packages)}, ${count(s.newPackages)} new`],
-      ...(s.mainLocationsSet ? [[s.mainLocationsSet, `main ${plural('copies', s.mainLocationsSet)} set`]] as [number, string][] : []),
-      ...(s.possibleMoves ? [[s.possibleMoves, `possible ${plural('moves', s.possibleMoves)}`, t.warning]] as [number, string, Style][] : []),
-      ...(issues.length ? [[issues.length, plural('problems', issues.length), t.danger]] as [number, string, Style][] : []),
-    ];
-    const digits = Math.max(...rows.map(([n]) => count(n).length));
-    out.push(...rows.map(([n, label, style]) => line([['  '], [count(n).padStart(digits), style ?? t.strong], [' '], [label, style]], this.width)));
-    if (!s.candidates) out.push(...this.hint('No packages found. Run `vestry create PATH` to make one from a folder or ZIP.'));
-    const findings = result.findings as Result[];
-    out.push(...this.section('Copies', this.rows(['package', 'found', 'copy', 'path'], findings.map(finding => [shortId(finding.contentId ?? finding.packageDigest), cell(finding.discovery),
-      finding.mainAction === 'set' ? 'made-main' : finding.mainLocation === finding.path ? 'main' : 'copy', where(finding.path)]), { indent: 2 })));
-    for (const finding of findings.filter(f => f.discovery === 'possible-move')) {
-      out.push(...this.hint(`The main copy at ${where(finding.previousMainLocation)} is missing. It may be on a drive that isn't connected. To make ${where(finding.path)} the main copy: \`vestry register ${pathArg(finding.path)} --main\``));
+  /** How far preserving got: a card for one accession, a row for each of several, and what went wrong under them. */
+  private preserved(result: Result): string[] {
+    const t = this.t, width = this.width, all = result.accessions as Result[], mirror = result.mirror as Result | undefined;
+    if (!all.length) return ['Nothing waiting to preserve', ...this.hint('Every accession is preserved. Take in more with `vestry intake`.')];
+    const bad = all.filter(a => a.problems || a.status === 'unplugged'), [one] = all, files = (n: number) => `${count(n)} ${plural('files', n)}`;
+    const said: Record<string, string> = { preserved: 'preserved', local: 'in Porter, waiting on a remote', changed: 'not preserved', unplugged: 'not preserved' };
+    const reached = all.filter(a => a.status === 'preserved').length, local = all.filter(a => a.status === 'local');
+    const title = all.length === 1 ? `${clean(one.number)} ${said[one.status]}` : `Preserved ${count(reached)} of ${count(all.length)} accessions`;
+    const out = [summary({ status: bad.length || mirror?.failed ? 'warning' : 'success', title, durationMs: Date.now() - this.started }, t, width)];
+    const sum = (pick: (a: Result) => number) => all.reduce((n, a) => n + pick(a), 0);
+    const fresh = sum(a => a.new.blobs), held = sum(a => a.held.files);
+    out.push(...card(([
+      ...(all.length === 1 ? [['Name', clean(one.name)], ['Location', where(one.path)]] : []),
+      ['Files', `${files(sum(a => a.files))}, ${bytes(sum(a => a.bytes))}`],
+      ['New', fresh ? `${count(fresh)} ${plural('blobs', fresh)}, ${bytes(sum(a => a.new.bytes))}` : 'nothing'],
+      ['Held', held ? `${files(held)} already in Porter` : undefined],
+      ['Manifest', all.length === 1 && one.manifest ? clean(one.manifest) : undefined],
+      ['Porter', where(result.porter)],
+      ['Remote', all.length === 1 && one.remote ? clean(one.remote) : undefined],
+      ['Mirror', mirror ? `${count(mirror.uploaded)} ${plural('blobs', mirror.uploaded)} copied to ${where(mirror.path)}${mirror.failed ? `. ${count(mirror.failed)} failed` : ''}` : undefined],
+    ] as [string, string | undefined][]).filter((entry): entry is [string, string] => !!entry[1]), t, width, 2));
+    if (all.length > 1) out.push(...this.section('Accessions', this.rows(['accession', 'status', 'files', 'size', 'new', 'path'], all.map(a => [
+      clean(a.number), cell(a.status), String(a.files), bytes(a.bytes).replace(' ', ''), String(a.new.blobs), where(a.path),
+    ]), { numeric: ['files', 'size', 'new'], indent: 2 })));
+    for (const a of bad) {
+      const problems = (a.problems ?? []) as Result[];
+      if (a.status === 'unplugged') out.push(line([['  '], [glyphs.failure, t.danger], [` ${clean(a.number)}  its folder isn't there: ${where(a.path)}`]], Number.POSITIVE_INFINITY));
+      for (const p of problems.slice(0, 3)) out.push(line([['  '], [glyphs.failure, t.danger], [` ${clean(a.number)}  ${clean(p.path)}`], [`  ${clean(p.reason)}`, t.muted]], Number.POSITIVE_INFINITY));
+      if (problems.length > 3) out.push(line([['  '], [`and ${count(problems.length - 3)} more in ${clean(a.number)}`, t.muted]], Number.POSITIVE_INFINITY));
     }
-    if (result.exports?.length) {
-      const exports = result.exports as Result[];
-      out.push(...this.section('Not in a package', this.rows(['source', 'status', 'path'], exports.map(e => [cell(e.source), cell(e.status), where(e.path)]), { indent: 2 }),
-        [['  exports Chronicle recognizes', t.muted]]));
-      out.push(...this.hint(`To package one: \`vestry create ${pathArg(exports[0].path)}\``));
-    }
-    out.push(...this.section('Problems', issues.flatMap(issue => issue.code === 'AMBIGUOUS_MAIN_LOCATION'
-      ? [line([['  '], [glyphs.failure, t.danger], [' '], [clean(issue.message)]], Number.POSITIVE_INFINITY), ...this.hint(['Pick the main copy:', ...(issue.candidates as string[]).map(path => `\`vestry register ${pathArg(path)} --main\``)].join('\n'))]
-      : [line([['  '], [glyphs.failure, t.danger], [' '], [where(issue.path)], [`  ${clean(issue.message)}`, t.muted]], Number.POSITIVE_INFINITY)])));
-    out.push(...this.section('Skipped', this.rows(['reason', 'path'], (result.skipped as Result[]).map(skip => [cell(skip.reason), where(skip.path)]), { indent: 2 })));
+    const changed = bad.find(a => a.status === 'changed');
+    if (changed) out.push(...this.hint(`Files changed since they were fingerprinted. Run \`vestry accession ${pathArg(changed.path)}\` to take the folder in as it is now, then preserve it again.`));
+    if (bad.some(a => a.status === 'unplugged')) out.push(...this.hint('Plug in the other drives, then run this again.'));
+    if (local.length && !bad.length) out.push(...this.hint(`${local.length === 1 ? 'It has' : `${count(local.length)} have`} one copy, in Porter. ${local.length === 1 ? 'It\'s' : 'They\'re'} preserved once a remote has a checked copy. Pass \`--mirror DIR\` to keep one in a folder on another drive.`));
     return out;
   }
 
-  /** Each package on a line, its name and size, with a line under it for each copy. */
-  private packages(packages: Result[]): string[] {
-    const t = this.t;
-    if (!packages.length) return ['No packages yet', ...this.hint('Run `vestry create PATH` to make one from a folder or ZIP.')];
-    return packages.flatMap((pkg, i) => {
-      const first = (pkg.locations as Result[] ?? []).find(l => l.availability === 'available' && l.storage === 'external');
-      return [
-        ...(i ? [''] : []),
-        line([[named(pkg), t.strong], [pkg.aliases?.length ? `  ${shortId(pkg.contentId ?? pkg.packageDigest)}` : ''], [contents(pkg) ? `  ${contents(pkg)}` : '', t.muted]], Number.POSITIVE_INFINITY),
-        ...this.copyLines(pkg.locations ?? [], pkg.mainLocation, t),
-        ...(pkg.mainLocation ? [] : this.hint(first ? `No main copy. Run \`vestry register ${pathArg(first.path)} --main\` to make this one the main copy.` : 'No main copy. Run `vestry register PATH --main` to pick one.')),
-      ];
-    });
-  }
-
-  /** A copy per line, as list shows them under their package: whether it's there, where, and what kind. */
-  private copyLines(locations: Result[], main: unknown, t: Tokens): string[] {
-    const copies = kept(locations), paths = column(copies.map(location => where(location.path)));
-    const variants = new Set(copies.map(location => location.packageDigest)).size > 1;
-    return copies.map((location, i) => {
-      const [glyph, ...state] = availability(location.availability, t);
-      const labels = [location.path === main ? 'main' : '', clean(location.representation), location.storage && location.storage !== 'external' ? clean(location.storage) : '',
-        variants ? shortId(location.packageDigest) : ''].filter(Boolean);
-      return line([['  '], glyph, [' '], [paths[i]], [labels.length ? `  ${labels.join('  ')}` : '', t.muted], ...state], Number.POSITIVE_INFINITY);
-    });
-  }
-
-  private operations(command: string, operations: Result[]): string[] {
-    const t = this.t;
-    if (!operations.length) return [command === 'recover' ? 'Nothing to recover' : 'No operations recorded'];
-    const unfinished = (op: Result) => !['succeeded', 'discarded'].includes(op.status), staged = operations.some(unfinished);
-    const out = this.rows(['date', 'time', 'kind', 'status', ...(staged ? ['stage'] : []), 'operation', 'path'], operations.map(op => [
-      ...stamp(op.startedAt), cell(op.kind), cell(op.status), ...(staged ? [unfinished(op) ? cell(op.phase) : '-'] : []), cell(op.id),
-      `${where(op.source)}${op.destination && op.source !== op.destination ? ` ${glyphs.arrow} ${where(op.destination)}` : ''}`,
-    ]), { muted: ['date', 'time'] });
-    // What went wrong, then the originals still kept, each under the table.
-    for (const op of operations.filter(op => op.error)) out.push(line([[glyphs.failure, t.danger], [' '], [`${clean(op.kind)} ${clean(op.id)}`, t.strong], [`  ${clean(op.error.message)}`]], Number.POSITIVE_INFINITY));
-    for (const op of operations.filter(op => op.retainOriginal && !op.sourceRetired && op.result?.cleanupRequired)) {
-      out.push(...this.hint(`The original from ${clean(op.kind)} ${clean(op.id)} is kept at ${where(op.backup)}. To remove it: \`vestry cleanup ${clean(op.id)}\``));
+  /** What Vestry takes up in Porter, with a row for each accession. Or one accession's part of it, and its largest files. */
+  private stored(result: Result): string[] {
+    const t = this.t, width = this.width, size = (n: unknown) => bytes(Number(n)).replace(' ', ''), blobs = (n: number) => `${count(n)} ${plural('blobs', n)}`;
+    if (result.number) {
+      const number = clean(result.number), files = (n: number) => `${count(n)} ${plural('files', n)}`;
+      if (!result.blobs) return [summary({ status: 'warning', title: `${number} isn't in Porter`, durationMs: Date.now() - this.started }, t, width),
+        ...card([['Name', clean(result.name)], ['Porter', where(result.porter)]], t, width, 2), ...this.hint(`To put it there: \`vestry preserve ${number}\``)];
+      const out = [summary({ status: result.state === 'whole' ? 'success' : 'warning', title: `${number} takes up ${bytes(result.bytes)} in Porter`, durationMs: Date.now() - this.started }, t, width)];
+      out.push(...card(([
+        ['Name', clean(result.name)],
+        ['Files', `${count(result.files)} of ${files(result.of.files)}, in ${blobs(result.blobs)}`],
+        ['Only here', bytes(result.only)],
+        ['Shared', result.shared ? `${bytes(result.shared)}, with other accessions` : undefined],
+        ['Earlier', result.earlier ? `${bytes(result.earlier)}, from files it had before they changed` : undefined],
+        ['Missing', result.missing.files ? `${files(result.missing.files)}, ${bytes(result.missing.bytes)}` : undefined],
+        ['Porter', where(result.porter)],
+      ] as [string, string | undefined][]).filter((entry): entry is [string, string] => !!entry[1]), t, width, 2));
+      out.push(...this.section('Largest', this.rows(['size', 'also', 'path'], (result.largest as Result[]).map(file => [size(file.size), file.also.length ? file.also.map(clean).join(',') : '-', clean(file.path)]), { numeric: ['size'], indent: 2 })));
+      if (result.missing.files) out.push(...this.hint(`With its folder plugged in, run \`vestry preserve ${number}\` to put in what's missing.`));
+      return out;
     }
-    if (command === 'recover') {
-      out.push('', ...this.hint(operations.length === 1 ? `Run \`vestry recover ${clean(operations[0].id)}\` to finish it, or add \`--discard\` to throw its work away.`
-        : 'Run `vestry recover OPERATION-ID` to finish one, or add `--discard` to throw its work away.'));
+    // The whole store: what Vestry takes up, and a row for each accession. The map says the rest.
+    const all = (result.accessions as Result[]).filter(a => a.blobs), mine = result.held.bytes + result.earlier.bytes;
+    const out = [summary({ status: 'success', title: `Vestry has ${bytes(mine)} in Porter`, durationMs: Date.now() - this.started }, t, width)];
+    out.push(...card(([
+      ['Porter', where(result.porter)],
+      ['Accessions', `${bytes(result.held.bytes)} in ${count(all.length)}`],
+      ['Earlier', result.earlier.blobs ? `${bytes(result.earlier.bytes)}, from files no accession has now` : undefined],
+      ['Not Vestry\'s', result.unknown.blobs ? `${bytes(result.unknown.bytes)}, ${blobs(result.unknown.blobs)}` : undefined],
+    ] as [string, string | undefined][]).filter((entry): entry is [string, string] => !!entry[1]), t, width, 2));
+    out.push(...this.section('Accessions', this.rows(['accession', 'size', 'files', 'name'], [...all].sort((x, y) => y.bytes - x.bytes).map(a => [
+      clean(a.number), size(a.bytes), String(a.files), clean(a.name),
+    ]), { numeric: ['size', 'files'], indent: 2 })));
+    const [first] = all;
+    if (first) out.push(...this.hint(`Run \`vestry store ${clean(first.number)}\` to see an accession's largest files.`));
+    return out;
+  }
+
+  /** A row per accession: its number, whether its folder is there, and its size, with any titles under the table. */
+  private accessions(accessions: Result[]): string[] {
+    const out = this.rows(['accession', 'state', 'preserved', 'copies', 'drive', 'files', 'size', 'accessioned', 'path'], accessions.map(a => [
+      clean(a.number), state(a.availability), a.preserved === 'yes' || a.preserved === 'local' ? a.preserved : '-', String(a.copies), cell(a.driveName).replaceAll(' ', '-'), String(a.files), bytes(a.bytes).replace(' ', ''), dayOf(a.accessionedAt), where(a.location),
+    ]), { numeric: ['copies', 'files', 'size'], muted: ['accessioned'] });
+    for (const a of accessions.filter(a => a.title)) out.push(line([[clean(a.number), this.t.muted], ['  '], [clean(a.title)]], Number.POSITIVE_INFINITY));
+    return out;
+  }
+
+
+  /** Every accession, or what to do when there are none. */
+  private listed(accessions: Result[]): string[] {
+    if (!accessions.length) return ['No accessions yet', ...this.hint('Mark what to take in with `vestry survey DIR`, or take a folder in now with `vestry accession DIR`.')];
+    return this.accessions(accessions);
+  }
+
+  /** An accession: its number and name, then where it is, what's in it, and what's been done with it. */
+  private shown(a: Result): string[] {
+    const t = this.t, width = this.width, check = a.lastCheck as Result | null, counted = a.lastCount as Result | null;
+    const out = [line([[clean(a.number), t.strong], [`  ${clean(a.title ?? a.name)}`]], width)];
+    const there: Record<string, string> = { available: '', missing: '  missing', unplugged: `  ${clean(a.driveName)} isn't plugged in` };
+    const checked = !check ? 'never'
+      : `${when(check.at)}, ${check.problems.length ? `${count(check.problems.length)} ${plural('files', check.problems.length)} not as fingerprinted` : 'every file as fingerprinted'}${check.tip === a.tip ? '' : ', before its last update'}`;
+    out.push(...card(([
+      ['Name', a.title ? clean(a.name) : undefined],
+      ['Description', a.description ? clean(a.description) : undefined],
+      ['Location', `${where(a.location)}${there[a.availability] ?? ''}`],
+      ['Drive', clean(a.driveName)],
+      ['Contents', `${count(a.files)} ${plural('files', a.files)}, ${bytes(a.bytes)}`],
+      ['Dates', span(dayMs(a.oldest), dayMs(a.newest))],
+      ['Accessioned', when(a.accessionedAt)],
+      ['Updated', a.updatedAt !== a.accessionedAt ? when(a.updatedAt) : undefined],
+      ['Tip', clean(a.tip)],
+      ['Checked', checked],
+      ['Counted', counted ? when(counted.at) : undefined],
+      ['Preserved', a.preserved === 'yes' ? 'yes' : a.preserved === 'local' ? 'in Porter, waiting on a remote' : 'no'],
+    ] as [string, string | undefined][]).filter((entry): entry is [string, string] => !!entry[1]), t, width, 2));
+    out.push(...this.section('Copies', this.rows(['copy', 'state', 'checked', 'drive', 'path'], (a.copies as Result[]).map(copy => [
+      cell(copy.kind), copy.availability && copy.availability !== 'available' ? cell(copy.availability) : copy.behind ? 'behind' : cell(copy.state ?? 'unchecked'), copy.verifiedAt ? dayOf(copy.verifiedAt) : '-',
+      copy.kind === 'folder' ? cell(copy.driveName).replaceAll(' ', '-') : '-', copy.kind === 'remote' ? clean(copy.location) : where(copy.location),
+    ]), { muted: ['checked'], indent: 2 })));
+    const leftOut = a.leftOut as Result[];
+    out.push(...this.section('Left out', this.rows(['reason', 'path'], leftOut.slice(0, 10).map(item => [cell(item.reason).replaceAll(' ', '-'), clean(item.path)]), { indent: 2 })));
+    if (leftOut.length > 10) out.push(...this.hint(`And ${count(leftOut.length - 10)} more. Add \`--json\` to see them all.`));
+    out.push(...this.bags(a.bags ?? []));
+    if (counted?.readers.length) {
+      const { lines, uncounted } = this.surveyTable(counted.readers, t, 2);
+      out.push(...this.section('Records', [...lines, ...uncounted.map(note => line([['  '], [glyphs.warning, t.warning], [' '], [note]], Number.POSITIVE_INFINITY))], [[`  ${when(counted.at)}`, t.muted]]));
+    }
+    if (a.tips.length > 1) out.push(...this.section('Tips', this.rows(['date', 'tip'], (a.tips as Result[]).map(tip => [dayOf(tip.at), clean(tip.tip)]), { muted: ['date'], indent: 2 })));
+    if (a.availability === 'unplugged') out.push(...this.hint(`Plug in ${clean(a.driveName)} to check it or count what's in it.`));
+    if (a.availability === 'missing') out.push(...this.hint('Its folder isn\'t where it was taken in. If it moved, move it back.'));
+    return out;
+  }
+
+  /** A copy's state as one word: where it stands against the catalog, or that it holds what the accession was before. */
+  private copyState(copy: Result): string {
+    return copy.status === 'ok' && copy.behind ? 'behind' : cell(copy.status);
+  }
+
+  /** What's wrong in each copy, a few lines apiece. */
+  private copyProblems(all: Result[]): string[] {
+    const t = this.t, out: string[] = [];
+    for (const a of all) for (const copy of a.copies as Result[]) {
+      const problems = copy.problems as Result[], place = copy.kind === 'folder' ? where(copy.location) : copy.kind === 'porter' ? 'Porter' : clean(copy.drive);
+      for (const p of problems.slice(0, 3)) out.push(line([['  '], [glyphs.failure, t.danger], [` ${clean(a.number)}  ${clean(p.path)}`], [`  ${clean(p.reason)} in ${place}`, t.muted]], Number.POSITIVE_INFINITY));
+      if (problems.length > 3) out.push(line([['  '], [`and ${count(problems.length - 3)} more in ${place}`, t.muted]], Number.POSITIVE_INFINITY));
     }
     return out;
   }
 
-  private cached(copies: Result[]): string[] {
-    if (!copies.length) return ['No local copies', ...this.hint('Run `vestry cache add PACKAGE --pin` to keep one for when your archive is offline.')];
-    return this.rows(['package', 'storage', 'state', 'format', 'path'], copies.map(copy => [shortId(copy.contentId), copy.pinned ? 'pinned' : 'disposable', state(copy.availability), cell(copy.representation), where(copy.path)]));
-  }
-
-  /** A package or an operation on one: what happened, then its details. */
-  private details(command: string, result: Result, subcommand?: string): string[] {
-    const t = this.t, width = this.width;
-    const lookup = ['show', 'locate'].includes(command), described = ['show', 'locate', 'inspect'].includes(command);
-    const out = [lookup
-      ? line([[named(result), t.strong], [result.aliases?.length ? `  ${shortId(result.contentId)}` : '', t.muted]], width)
-      : summary({ status: result.status === 'interrupted' ? 'warning' : 'success', title: title(command, result, subcommand), durationMs: Date.now() - this.started }, t, width)];
-    const entries: [string, string | undefined][] = [
-      ['Location', result.path && where(result.path)],
-      ['Main', !lookup && result.mainLocation && result.mainLocation !== result.path ? where(result.mainLocation) : undefined],
-      ['Format', lookup ? undefined : format(result.representation)],
-      ['Contents', contents(result) ?? (described ? 'not recorded yet' : undefined)],
-      ['Aliases', !lookup && result.aliases?.length ? clean(result.aliases.join(', ')) : undefined],
-      ['Content ID', clean(result.contentId ?? result.payloadDigest) || undefined],
-      ['Package digest', ['show', 'inspect', 'check', 'verify'].includes(command) && result.packageDigest ? clean(result.packageDigest) : undefined],
-      ['Identity', result.identityConfidence === 'expected' ? 'expected from the catalog, not rechecked' : ['pack', 'unpack'].includes(command) ? 'unchanged, with its catalog details' : undefined],
-      ['Storage', result.storage === 'pinned' ? 'pinned, kept until you unpin it' : result.storage === 'cache' ? 'disposable cache' : result.storage && clean(result.storage)],
-      ['Original', result.sourceMoved ? 'moved in unchanged, as data.zip' : result.sourceRetained ? 'kept, unchanged' : undefined],
-      ['Recovery copy', result.cleanupRequired ? where(result.recoveryCopy) : undefined],
-      ['Operation', clean(result.operationId) || undefined],
-    ];
-    out.push(...card(entries.filter((entry): entry is [string, string] => !!entry[1]), t, width, 2));
-    if (result.message) out.push(...paragraph(this.next(clean(result.message)), t, width, 2));
-    if (result.mainCleared) out.push(...this.hint(result.nextMain ? `It was the main copy. Run \`vestry register ${pathArg(result.nextMain)} --main\` to make another one the main copy.`
-      : 'It was the main copy. Run `vestry register PATH --main` to pick another.'));
-    if (result.cleanupRequired) out.push(...this.hint(`The original still takes up space. Once you've checked ${command === 'eject' ? 'the restored files' : 'the new copy'}, run \`vestry cleanup ${clean(result.operationId)}\` to remove it.`));
-    if (described && contents(result) === undefined) out.push(...this.hint(`Run \`vestry check ${shortId(result.contentId)}\` to record its contents.`));
-    if (result.locations?.length) {
-      out.push(...this.section('Copies', this.copies(result.locations, result.mainLocation, t, { checked: true })));
-      // Missing may only mean a drive isn't connected, so the hint says when to act on it.
-      const gone = (result.locations as Result[]).filter(l => l.availability === 'unavailable' && l.storage === 'external' && l.state !== 'evicted');
-      if (gone.length && lookup) out.push(...this.hint(gone.length === 1 ? `If ${where(gone[0].path)} is gone for good, run \`vestry forget ${pathArg(gone[0].path)}\` to forget that copy.`
-        : ['To forget a copy that\'s gone for good:', ...gone.map(l => `\`vestry forget ${pathArg(l.path)}\``)].join('\n')));
-    }
-    if (result.metadata) {
-      out.push(...this.section('Catalog', card((['title', 'description', 'notes'] as const).filter(key => result.metadata[key])
-        .map(key => [key[0].toUpperCase() + key.slice(1), clean(String(result.metadata[key]).trimEnd())] as [string, string]), t, width, 2)));
-    }
-    if (new Set((result.metadataVariants ?? []).map((v: Result) => JSON.stringify([v.metadata?.title, v.metadata?.description, v.metadata?.notes]))).size > 1) {
-      out.push(...this.hint(`Copies have different catalog details. Run \`vestry inspect ${shortId(result.contentId)} --json\` to see them all.`));
-    }
-    if (result.readers?.length) {
-      out.push(...this.section('Readers', this.rows(['source', 'strategy', 'status', 'export'], (result.readers as Result[]).map(r => [cell(r.source), cell(r.strategy), cell(r.status), exportRoot(r.root)]), { indent: 2 })));
-    }
-    if (result.lastSurvey) {
-      const { lines, uncounted } = this.surveyTable(result.lastSurvey.readers, t, 2);
-      out.push(...this.section('Last survey', [...lines, ...uncounted.map(note => line([['  '], [glyphs.warning, t.warning], [' '], [note]], Number.POSITIVE_INFINITY))], [[`  ${when(result.lastSurvey.endedAt)}`, t.muted]]));
-    }
-    const prose = (text: unknown) => String(text).trimEnd().split('\n').flatMap(part => part ? paragraph(clean(part), t, width, 2, { cut: false }) : ['']);
-    if (result.sealedReadme) out.push(...this.section('README.txt', prose(result.sealedReadme), [['  in the package', t.muted]]));
-    if (result.readme) out.push(...this.section('Description', prose(result.readme)));
-    if (result.timings?.length) out.push(...this.section('Timings', card((result.timings as Result[]).map(timing => [`${Number(timing.seconds).toFixed(1)}s`, clean(timing.stage)]), t, width, 2)));
+  /** What to do about copies that aren't as the catalog says. */
+  private copyHints(all: Result[], one: boolean): string[] {
+    const out: string[] = [], copies: Result[] = all.flatMap(a => (a.copies as Result[]).map(copy => ({ ...copy, number: a.number })));
+    const first = (kind: string, ...statuses: string[]) => copies.find(copy => copy.kind === kind && statuses.includes(copy.status));
+    const changed = first('folder', 'changed', 'damaged'), incomplete = first('porter', 'incomplete'), gone = first('porter', 'gone');
+    if (changed && !one) out.push(...this.hint(`Run \`vestry check ${clean(changed.number)}\` to read its files and see what changed.`));
+    if (one && copies.some(copy => copy.problems.some((p: Result) => p.reason === 'damaged') && copy.kind === 'folder')) out.push(...this.hint('A damaged file\'s bytes changed while its size and modified time stayed the same. Get it back from another copy before you take the folder in again.'));
+    else if (changed && one) out.push(...this.hint(`To take the folder in as it is now: \`vestry accession ${pathArg(changed.location)}\``));
+    if (first('folder', 'missing')) out.push(...this.hint('A missing folder isn\'t where it was taken in. If it moved, move it back. If it\'s gone for good, run `vestry forget PATH` on it.'));
+    if (incomplete) out.push(...this.hint(`With a folder copy plugged in, run \`vestry preserve ${clean(incomplete.number)}\` to put back what's missing from Porter.`));
+    if (first('porter', 'damaged')) out.push(...this.hint('Porter keeps a damaged blob as it is. Take its file out of Porter\'s `objects` folder, then preserve the accession again.'));
+    if (gone) out.push(...this.hint(`Porter's folder isn't there: ${where(gone.location)}. If it moved, move it back.`));
+    if (first('remote', 'unverified')) out.push(...this.hint('Porter no longer counts a checked copy on the remote. Run `vestry preserve` to send it again.'));
+    if (copies.some(copy => copy.behind)) out.push(...this.hint('A copy that\'s behind holds what the accession was before its files changed somewhere else.'));
     return out;
   }
 
-  /**
-   * What stopped the command, and what to do about it: the error's hint, a
-   * command to run for each candidate it names, or the command's help.
-   */
-  error(command: string, failure: Failure, reports: Result[] = [], retry?: (candidate: string) => string | undefined) {
+  /** The copies of the accessions checked, a row each. */
+  private copyRows(all: Result[], numbered: boolean): string[] {
+    return this.rows([...(numbered ? ['accession'] : []), 'copy', 'state', 'drive', 'path'], all.flatMap(a => (a.copies as Result[]).map(copy => [
+      ...(numbered ? [clean(a.number)] : []), cell(copy.kind), this.copyState(copy), copy.kind === 'folder' ? cell(copy.drive).replaceAll(' ', '-') : '-', copy.kind === 'remote' ? clean(copy.location) : where(copy.location),
+    ])), { indent: 2 });
+  }
+
+  /** What a check found: for one accession a card, its copies, and each file that wasn't as fingerprinted; for all of them, a row a copy. */
+  private checked(result: Result): string[] {
+    if (result.accessions) return this.lookedOver(result);
+    const t = this.t, width = this.width, number = clean(result.number);
+    const titles: Record<string, string> = {
+      checked: `${number} checked`, changed: `${number} changed since it was fingerprinted`, damaged: `${number} has damaged files`,
+      missing: `${number} has a missing folder`, incomplete: `${number}'s copy in Porter isn't whole`,
+    };
+    const out = [summary({ status: result.status === 'checked' ? 'success' : result.status === 'damaged' ? 'failure' : 'warning', title: titles[result.status] ?? 'Done', durationMs: Date.now() - this.started }, t, width)];
+    const reached = (result.copies as Result[]).filter(copy => copy.status !== 'unplugged' && copy.status !== 'missing' && copy.status !== 'gone').length;
+    out.push(...card([
+      ['Name', clean(result.name)],
+      ['Files', `${count(result.files)} ${plural('files', result.files)}, ${bytes(result.bytes)}`],
+      ['Copies', `${count(result.copies.length)}, ${reached === result.copies.length ? 'all' : count(reached)} read`],
+    ], t, width, 2));
+    out.push(...this.section('Copies', this.copyRows([result], false)));
+    out.push(...this.copyProblems([result]), ...this.copyHints([result], true));
+    return out;
+  }
+
+  /** Every accession against the catalog: a line for each, and under it a row for each of its copies, saying how it stands. */
+  private lookedOver(result: Result): string[] {
+    const t = this.t, width = this.width, all = result.accessions as Result[];
+    if (!all.length) return ['No accessions to check', ...this.hint('Take a folder in with `vestry accession DIR`.')];
+    const fine = all.filter(a => a.status === 'checked').length, unchecked = all.filter(a => a.status === 'unchecked').length;
+    const out = [summary({ status: result.status === 'checked' ? 'success' : result.status === 'damaged' ? 'failure' : 'warning', title: `${count(fine)} of ${count(all.length)} ${plural('accessions', all.length)} as the catalog says`, durationMs: Date.now() - this.started }, t, width)];
+    // An accession is a line of its own, with its copies under it, so a copy never reads as an accession.
+    const rows = this.copyRows(all, false).slice(2).map(text => `  ${text}`);
+    let next = 0;
+    for (const a of all) {
+      const said = a.status === 'checked' ? [] : [[`  ${cell(a.status)}`, a.status === 'damaged' ? t.danger : a.status === 'unchecked' ? t.muted : t.warning] as Segment];
+      out.push(line([['  '], [clean(a.number), t.strong], [`  ${clean(a.name)}`], [`  ${count(a.copies.length)} ${a.copies.length === 1 ? 'copy' : 'copies'}`, t.muted], ...said], Number.POSITIVE_INFINITY));
+      out.push(...rows.slice(next, next += a.copies.length));
+    }
+    out.push(...this.copyProblems(all), ...this.copyHints(all, false));
+    if (unchecked) out.push(...this.hint(`${count(unchecked)} ${unchecked === 1 ? 'has no copy that could be reached, so it wasn\'t' : 'have no copy that could be reached, so they weren\'t'} checked.`));
+    if (result.depth === 'quick' && result.status === 'checked') out.push(...this.hint('This looked at names and sizes. Pass `--full` to read every file.'));
+    return out;
+  }
+
+  /** What edit and forget did to the catalog. */
+  private changed(command: string, result: Result): string[] {
+    const t = this.t, width = this.width, number = clean(result.number);
+    if (command === 'forget') {
+      return [summary({ status: 'success', title: result.copy ? `A copy of ${number} forgotten` : `${number} forgotten`, durationMs: Date.now() - this.started }, t, width),
+        ...card([['Name', clean(result.name)], ['Location', where(result.location)]], t, width, 2),
+        ...this.hint(result.copy ? `Its folder hasn't changed. ${number} has ${count(result.copies)} ${result.copies === 1 ? 'folder' : 'folders'} left.` : 'Its folder hasn\'t changed. If it\'s marked accession in a survey, it\'s waiting in `vestry intake` again.')];
+    }
+    return [summary({ status: 'success', title: `${number} edited`, durationMs: Date.now() - this.started }, t, width),
+      ...card(([['Title', result.title ? clean(result.title) : 'none'], ['Description', result.description ? clean(result.description) : 'none']] as [string, string][]), t, width, 2)];
+  }
+
+  /** What stopped the command, and what to do about it: the error's hint, or the command's help. */
+  error(command: string, failure: Failure) {
     // Cancelling is a choice, not a failure: said plainly.
     if (failure.details.cancelled) return this.log.info(clean(failure.message));
-    const steps: string[] = [];
-    if (failure.hint) steps.push(failure.hint);
-    if (failure.details.operationId && !failure.hint?.includes('vestry recover')) steps.push(`Its operation is ${failure.details.operationId}. Run \`vestry recover\` to see what's unfinished.`);
-    else if (!failure.hint && failure.exitCode === 2) steps.push(COMMANDS[command] ? `Run \`vestry ${command} --help\` for help.` : 'Run `vestry --help` to see the commands.');
-    const candidates = (failure.details.candidates ?? []) as string[];
-    if (candidates.length) {
-      const commands = candidates.map(candidate => retry?.(candidate));
-      steps.push(commands.every(Boolean) ? ['Pick one:', ...commands.map(text => `\`${text}\``)].join('\n')
-        : ['Pass one of these:', ...candidates.map(candidate => `\`${pathArg(clean(candidate))}\``)].join('\n'));
-    }
+    const next = failure.hint ?? (failure.exitCode === 2 ? (COMMANDS[command] ? `Run \`vestry ${command} --help\` for help.` : 'Run `vestry --help` to see the commands.') : undefined);
     this.stopActivity();
     this.log.emit({ level: 'error', kind: 'error', message: tildes(clean(failure.message)), error: { code: failure.code, exitCode: failure.exitCode },
-      ...(steps.length && { hint: { action: this.next(steps.join('\n')) } }) });
+      ...(next && { hint: { action: this.next(next) } }) });
     this.log.flush();
-    if (reports.length) process.stderr.write(`${this.quarantine(reports, tokens(colorEnabled(this.mode, !!process.stderr.isTTY))).join('\n')}\n`);
   }
 }

@@ -1,10 +1,10 @@
 {
   "name": "@chronicle.app/vestry",
   "version": "0.2.0",
-  "description": "A personal digital archiving CLI for packaging, verifying, and tracking your records and exports",
+  "description": "A personal digital archiving CLI for sorting out your drives, taking in what you keep, and checking it over the years",
   "keywords": [
-    "bagit",
     "digital-preservation",
+    "fixity",
     "archiving",
     "personal-archive",
     "checksums",
@@ -46,13 +46,12 @@
   },
   "dependencies": {
     "@chronicle.app/logging": "^0.4.0",
-    "yauzl": "^3.4.0",
-    "yazl": "^3.3.1"
+    "ink": "^8.0.0",
+    "react": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^22.20.3",
-    "@types/yauzl": "^3.4.0",
-    "@types/yazl": "^3.3.1",
+    "@types/react": "^19.3.0",
     "tsx": "^4.23.13",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7"
