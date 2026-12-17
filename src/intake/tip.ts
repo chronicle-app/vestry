@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { ListedFile, ListedFolder } from '../catalog/db.js';
 
+// Named from when Arca was Vestry. The name is hashed into every tip, so it stays.
 const PREFIX = 'vestry-folder-v1:sha256:';
 const parent = (path: string) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
 const leaf = (path: string) => path.slice(path.lastIndexOf('/') + 1);

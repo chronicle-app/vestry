@@ -85,10 +85,10 @@ export function wrap(text: string, width: number, { cut = true }: { cut?: boolea
  * What to do next, under the line it follows: a `↳` line per line of the
  * text, in plain sentences with commands inline. Wrapping never splits a
  * command, or cuts a path. A line that ends in a command (`To take it in:
- * \`vestry accession …\``) puts it on a line of its own, and a line that is
+ * \`arca accession …\``) puts it on a line of its own, and a line that is
  * only a command, after one ending in a colon, lines up under it.
  *
- *   ↳ Run `vestry list` to see your accessions.
+ *   ↳ Run `arca list` to see your accessions.
  */
 export function hint(text: string, t: Tokens, width: number): string[] {
   const steps = text.split('\n').filter(step => step.trim() !== '');
@@ -173,7 +173,7 @@ export function definitions(items: Definition[], t: Tokens, width: number, inden
  * column. A line break in a value starts a new line.
  *
  *   Location    ~/Archive/photos-2019
- *   Content ID  vestry-payload-v1:sha256:9a8a…
+ *   Content ID  arca-payload-v1:sha256:9a8a…
  */
 export function card(entries: [key: string, value: string][], t: Tokens, width: number, indent = 4): string[] {
   const pad = ' '.repeat(indent);

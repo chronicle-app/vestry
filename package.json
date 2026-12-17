@@ -1,5 +1,5 @@
 {
-  "name": "@chronicle.app/vestry",
+  "name": "@chronicle.app/arca",
   "version": "0.2.0",
   "description": "A personal digital archiving CLI for sorting out your drives, taking in what you keep, and checking it over the years",
   "keywords": [
@@ -25,7 +25,7 @@
   },
   "type": "module",
   "bin": {
-    "vestry": "bin/vestry.js"
+    "arca": "bin/arca.js"
   },
   "files": [
     "bin",

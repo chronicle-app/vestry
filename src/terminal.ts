@@ -46,11 +46,11 @@ function flagTerms(flags: Flag[], t: Tokens) {
 export interface Failure { code: string; message: string; exitCode: number; details: Result; hint?: string }
 
 /**
- * How vestry talks to a person: results on stdout, and everything else as
+ * How arca talks to a person: results on stdout, and everything else as
  * `@chronicle.app/logging` events, rendered on stderr by a pretty or plain sink.
  */
 export class Terminal {
-  /** The `--home` a person passed: added to the vestry commands in hints, so they run as printed. */
+  /** The `--home` a person passed: added to the arca commands in hints, so they run as printed. */
   home?: string;
   quiet = false;
   private started = Date.now();
@@ -85,13 +85,13 @@ export class Terminal {
 
   /**
    * A hint's text made safe to print, since its paths and Chronicle's hints
-   * come from outside, and with `--home` added to each vestry command in it,
+   * come from outside, and with `--home` added to each arca command in it,
    * so the command finds the same catalog.
    */
   private next(text: string): string {
     text = clean(text);
     if (!this.home) return text;
-    return text.replaceAll(/`(vestry [^`]*)`/g, (span, command: string) => /--home|--help/.test(command) ? span : `\`${command} --home ${pathArg(this.home!)}\``);
+    return text.replaceAll(/`(arca [^`]*)`/g, (span, command: string) => /--home|--help/.test(command) ? span : `\`${command} --home ${pathArg(this.home!)}\``);
   }
   private hint(text: string): string[] { return hint(this.next(text), this.t, this.width); }
 
@@ -119,7 +119,7 @@ export class Terminal {
 
   help(usage: string, command?: string) {
     const t = this.t, width = Number.isFinite(this.width) ? this.width : 80;
-    const usageOf = (c: string) => usage.split('\n').filter(l => l.startsWith(`  vestry ${c} `) || l === `  vestry ${c}`).map(l => l.trim());
+    const usageOf = (c: string) => usage.split('\n').filter(l => l.startsWith(`  arca ${c} `) || l === `  arca ${c}`).map(l => l.trim());
     const section = (name: string, body: string[]) => body.length ? ['', heading(name, t, width), ...body] : [];
     const global = section('Global flags', definitions(flagTerms(GLOBAL_FLAGS, t), t, width));
     const help = command ? COMMANDS[command] : undefined;
@@ -134,13 +134,13 @@ export class Terminal {
       return;
     }
     const list = (commands: string[]) => definitions(commands.map(c => ({
-      term: [[usageOf(c)[0].replace(/^vestry /, '').split(/ \[| --/)[0], t.command]] as Segment[],
+      term: [[usageOf(c)[0].replace(/^arca /, '').split(/ \[| --/)[0], t.command]] as Segment[],
       text: COMMANDS[c].summary,
     })), t, width);
     this.print([
-      heading(`Vestry ${packageInfo.version}`, t, width),
+      heading(`Arca ${packageInfo.version}`, t, width),
       ...paragraph('Take in your files. Know where they are. Check them anytime.', t, width),
-      ...section('Usage', [`  ${t.command('vestry <command> [flags]')}`]),
+      ...section('Usage', [`  ${t.command('arca <command> [flags]')}`]),
       ...section('Commands', list(EVERYDAY)),
       ...section('More commands', list(MORE)),
       ...global,
@@ -224,7 +224,7 @@ export class Terminal {
     const t = this.t, tasks = result.tasks as Result[];
     const today = result.today.accessioned || result.today.held
       ? [line([[`Today: ${count(result.today.accessioned)} accessioned, ${count(result.today.held)} already held`, t.muted]], Number.POSITIVE_INFINITY)] : [];
-    if (!tasks.length) return ['Nothing waiting for intake', ...today, ...this.hint('Mark folders take in or unsure in a survey: `vestry survey DIR`')];
+    if (!tasks.length) return ['Nothing waiting for intake', ...today, ...this.hint('Mark folders take in or unsure in a survey: `arca survey DIR`')];
     const drives = new Set(tasks.map(task => task.drive)).size;
     const out = [line([['Waiting for intake', t.strong], [`  ${count(tasks.length)} ${plural('folders', tasks.length)} on ${count(drives)} ${plural('drives', drives)}`, t.muted]], this.width), ...today];
     const printed = (task: Result) => !task.available ? 'unplugged' : task.bytes ? `${Math.min(100, Math.floor(task.fingerprinted.bytes / task.bytes * 100))}%` : task.fingerprinted?.files ? 'some' : '0%';
@@ -236,8 +236,8 @@ export class Terminal {
       out.push(line([[where(task.path), t.muted], ['  '], [[inside, task.note ? clean(task.note) : ''].filter(Boolean).join('. ')]], Number.POSITIVE_INFINITY));
     }
     const first = tasks.find(task => task.available);
-    if (first) out.push(...this.hint(`To take one in: \`vestry accession ${pathArg(first.path)}\``));
-    if (tasks.some(task => task.available && printed(task) !== '100%')) out.push(...this.hint('To fingerprint them first, while you do something else: `vestry intake --fingerprint`'));
+    if (first) out.push(...this.hint(`To take one in: \`arca accession ${pathArg(first.path)}\``));
+    if (tasks.some(task => task.available && printed(task) !== '100%')) out.push(...this.hint('To fingerprint them first, while you do something else: `arca intake --fingerprint`'));
     if (tasks.some(task => !task.available)) out.push(...this.hint('Plug in the other drives to fingerprint what\'s on them.'));
     return out;
   }
@@ -258,9 +258,9 @@ export class Terminal {
     out.push(...this.section('Copies', this.rows(['accession', 'path'], ((result.copies ?? []) as Result[]).map(c => [clean(c.number), where(c.path)]), { indent: 2 })));
     out.push(...this.section('Held', this.rows(['accession', 'as', 'path'], held.map(h => [clean(h.number), cell(h.within), where(h.path)]), { indent: 2 })));
     const loose = new Set([...taken, ...((result.copies ?? []) as Result[])].filter(a => a.preserved === 'no').map(a => a.number)).size;
-    if (loose) out.push(...this.hint(`${count(loose)} ${loose === 1 ? 'accession isn\'t' : 'accessions aren\'t'} in Porter yet. To put ${loose === 1 ? 'it' : 'them'} there: \`vestry preserve\``));
+    if (loose) out.push(...this.hint(`${count(loose)} ${loose === 1 ? 'accession isn\'t' : 'accessions aren\'t'} in Porter yet. To put ${loose === 1 ? 'it' : 'them'} there: \`arca preserve\``));
     const unrecorded = result.unrecorded?.length ?? 0;
-    if (unrecorded) out.push(...this.hint(`${count(unrecorded)} accepted ${plural('folders', unrecorded)} ${unrecorded === 1 ? 'wasn\'t recorded before intake closed. It\'s' : 'weren\'t recorded before intake closed. They\'re'} still waiting: \`vestry intake\``));
+    if (unrecorded) out.push(...this.hint(`${count(unrecorded)} accepted ${plural('folders', unrecorded)} ${unrecorded === 1 ? 'wasn\'t recorded before intake closed. It\'s' : 'weren\'t recorded before intake closed. They\'re'} still waiting: \`arca intake\``));
     return out;
   }
 
@@ -334,7 +334,7 @@ export class Terminal {
   /** How far preserving got: a card for one accession, a row for each of several, and what went wrong under them. */
   private preserved(result: Result): string[] {
     const t = this.t, width = this.width, all = result.accessions as Result[], mirror = result.mirror as Result | undefined;
-    if (!all.length) return ['Nothing waiting to preserve', ...this.hint('Every accession is preserved. Take in more with `vestry intake`.')];
+    if (!all.length) return ['Nothing waiting to preserve', ...this.hint('Every accession is preserved. Take in more with `arca intake`.')];
     const bad = all.filter(a => a.problems || a.status === 'unplugged'), [one] = all, files = (n: number) => `${count(n)} ${plural('files', n)}`;
     const said: Record<string, string> = { preserved: 'preserved', local: 'in Porter, waiting on a remote', changed: 'not preserved', unplugged: 'not preserved' };
     const reached = all.filter(a => a.status === 'preserved').length, local = all.filter(a => a.status === 'local');
@@ -362,19 +362,19 @@ export class Terminal {
       if (problems.length > 3) out.push(line([['  '], [`and ${count(problems.length - 3)} more in ${clean(a.number)}`, t.muted]], Number.POSITIVE_INFINITY));
     }
     const changed = bad.find(a => a.status === 'changed');
-    if (changed) out.push(...this.hint(`Files changed since they were fingerprinted. Run \`vestry accession ${pathArg(changed.path)}\` to take the folder in as it is now, then preserve it again.`));
+    if (changed) out.push(...this.hint(`Files changed since they were fingerprinted. Run \`arca accession ${pathArg(changed.path)}\` to take the folder in as it is now, then preserve it again.`));
     if (bad.some(a => a.status === 'unplugged')) out.push(...this.hint('Plug in the other drives, then run this again.'));
     if (local.length && !bad.length) out.push(...this.hint(`${local.length === 1 ? 'It has' : `${count(local.length)} have`} one copy, in Porter. ${local.length === 1 ? 'It\'s' : 'They\'re'} preserved once a remote has a checked copy. Pass \`--mirror DIR\` to keep one in a folder on another drive.`));
     return out;
   }
 
-  /** What Vestry takes up in Porter, with a row for each accession. Or one accession's part of it, and its largest files. */
+  /** What Arca takes up in Porter, with a row for each accession. Or one accession's part of it, and its largest files. */
   private stored(result: Result): string[] {
     const t = this.t, width = this.width, size = (n: unknown) => bytes(Number(n)).replace(' ', ''), blobs = (n: number) => `${count(n)} ${plural('blobs', n)}`;
     if (result.number) {
       const number = clean(result.number), files = (n: number) => `${count(n)} ${plural('files', n)}`;
       if (!result.blobs) return [summary({ status: 'warning', title: `${number} isn't in Porter`, durationMs: Date.now() - this.started }, t, width),
-        ...card([['Name', clean(result.name)], ['Porter', where(result.porter)]], t, width, 2), ...this.hint(`To put it there: \`vestry preserve ${number}\``)];
+        ...card([['Name', clean(result.name)], ['Porter', where(result.porter)]], t, width, 2), ...this.hint(`To put it there: \`arca preserve ${number}\``)];
       const out = [summary({ status: result.state === 'whole' ? 'success' : 'warning', title: `${number} takes up ${bytes(result.bytes)} in Porter`, durationMs: Date.now() - this.started }, t, width)];
       out.push(...card(([
         ['Name', clean(result.name)],
@@ -386,23 +386,23 @@ export class Terminal {
         ['Porter', where(result.porter)],
       ] as [string, string | undefined][]).filter((entry): entry is [string, string] => !!entry[1]), t, width, 2));
       out.push(...this.section('Largest', this.rows(['size', 'also', 'path'], (result.largest as Result[]).map(file => [size(file.size), file.also.length ? file.also.map(clean).join(',') : '-', clean(file.path)]), { numeric: ['size'], indent: 2 })));
-      if (result.missing.files) out.push(...this.hint(`With its folder plugged in, run \`vestry preserve ${number}\` to put in what's missing.`));
+      if (result.missing.files) out.push(...this.hint(`With its folder plugged in, run \`arca preserve ${number}\` to put in what's missing.`));
       return out;
     }
-    // The whole store: what Vestry takes up, and a row for each accession. The map says the rest.
+    // The whole store: what Arca takes up, and a row for each accession. The map says the rest.
     const all = (result.accessions as Result[]).filter(a => a.blobs), mine = result.held.bytes + result.earlier.bytes;
-    const out = [summary({ status: 'success', title: `Vestry has ${bytes(mine)} in Porter`, durationMs: Date.now() - this.started }, t, width)];
+    const out = [summary({ status: 'success', title: `Arca has ${bytes(mine)} in Porter`, durationMs: Date.now() - this.started }, t, width)];
     out.push(...card(([
       ['Porter', where(result.porter)],
       ['Accessions', `${bytes(result.held.bytes)} in ${count(all.length)}`],
       ['Earlier', result.earlier.blobs ? `${bytes(result.earlier.bytes)}, from files no accession has now` : undefined],
-      ['Not Vestry\'s', result.unknown.blobs ? `${bytes(result.unknown.bytes)}, ${blobs(result.unknown.blobs)}` : undefined],
+      ['Not Arca\'s', result.unknown.blobs ? `${bytes(result.unknown.bytes)}, ${blobs(result.unknown.blobs)}` : undefined],
     ] as [string, string | undefined][]).filter((entry): entry is [string, string] => !!entry[1]), t, width, 2));
     out.push(...this.section('Accessions', this.rows(['accession', 'size', 'files', 'name'], [...all].sort((x, y) => y.bytes - x.bytes).map(a => [
       clean(a.number), size(a.bytes), String(a.files), clean(a.name),
     ]), { numeric: ['size', 'files'], indent: 2 })));
     const [first] = all;
-    if (first) out.push(...this.hint(`Run \`vestry store ${clean(first.number)}\` to see an accession's largest files.`));
+    if (first) out.push(...this.hint(`Run \`arca store ${clean(first.number)}\` to see an accession's largest files.`));
     return out;
   }
 
@@ -418,7 +418,7 @@ export class Terminal {
 
   /** Every accession, or what to do when there are none. */
   private listed(accessions: Result[]): string[] {
-    if (!accessions.length) return ['No accessions yet', ...this.hint('Mark what to take in with `vestry survey DIR`, or take a folder in now with `vestry accession DIR`.')];
+    if (!accessions.length) return ['No accessions yet', ...this.hint('Mark what to take in with `arca survey DIR`, or take a folder in now with `arca accession DIR`.')];
     return this.accessions(accessions);
   }
 
@@ -482,14 +482,14 @@ export class Terminal {
     const out: string[] = [], copies: Result[] = all.flatMap(a => (a.copies as Result[]).map(copy => ({ ...copy, number: a.number })));
     const first = (kind: string, ...statuses: string[]) => copies.find(copy => copy.kind === kind && statuses.includes(copy.status));
     const changed = first('folder', 'changed', 'damaged'), incomplete = first('porter', 'incomplete'), gone = first('porter', 'gone');
-    if (changed && !one) out.push(...this.hint(`Run \`vestry check ${clean(changed.number)}\` to read its files and see what changed.`));
+    if (changed && !one) out.push(...this.hint(`Run \`arca check ${clean(changed.number)}\` to read its files and see what changed.`));
     if (one && copies.some(copy => copy.problems.some((p: Result) => p.reason === 'damaged') && copy.kind === 'folder')) out.push(...this.hint('A damaged file\'s bytes changed while its size and modified time stayed the same. Get it back from another copy before you take the folder in again.'));
-    else if (changed && one) out.push(...this.hint(`To take the folder in as it is now: \`vestry accession ${pathArg(changed.location)}\``));
-    if (first('folder', 'missing')) out.push(...this.hint('A missing folder isn\'t where it was taken in. If it moved, move it back. If it\'s gone for good, run `vestry forget PATH` on it.'));
-    if (incomplete) out.push(...this.hint(`With a folder copy plugged in, run \`vestry preserve ${clean(incomplete.number)}\` to put back what's missing from Porter.`));
+    else if (changed && one) out.push(...this.hint(`To take the folder in as it is now: \`arca accession ${pathArg(changed.location)}\``));
+    if (first('folder', 'missing')) out.push(...this.hint('A missing folder isn\'t where it was taken in. If it moved, move it back. If it\'s gone for good, run `arca forget PATH` on it.'));
+    if (incomplete) out.push(...this.hint(`With a folder copy plugged in, run \`arca preserve ${clean(incomplete.number)}\` to put back what's missing from Porter.`));
     if (first('porter', 'damaged')) out.push(...this.hint('Porter keeps a damaged blob as it is. Take its file out of Porter\'s `objects` folder, then preserve the accession again.'));
     if (gone) out.push(...this.hint(`Porter's folder isn't there: ${where(gone.location)}. If it moved, move it back.`));
-    if (first('remote', 'unverified')) out.push(...this.hint('Porter no longer counts a checked copy on the remote. Run `vestry preserve` to send it again.'));
+    if (first('remote', 'unverified')) out.push(...this.hint('Porter no longer counts a checked copy on the remote. Run `arca preserve` to send it again.'));
     if (copies.some(copy => copy.behind)) out.push(...this.hint('A copy that\'s behind holds what the accession was before its files changed somewhere else.'));
     return out;
   }
@@ -524,7 +524,7 @@ export class Terminal {
   /** Every accession against the catalog: a line for each, and under it a row for each of its copies, saying how it stands. */
   private lookedOver(result: Result): string[] {
     const t = this.t, width = this.width, all = result.accessions as Result[];
-    if (!all.length) return ['No accessions to check', ...this.hint('Take a folder in with `vestry accession DIR`.')];
+    if (!all.length) return ['No accessions to check', ...this.hint('Take a folder in with `arca accession DIR`.')];
     const fine = all.filter(a => a.status === 'checked').length, unchecked = all.filter(a => a.status === 'unchecked').length;
     const out = [summary({ status: result.status === 'checked' ? 'success' : result.status === 'damaged' ? 'failure' : 'warning', title: `${count(fine)} of ${count(all.length)} ${plural('accessions', all.length)} as the catalog says`, durationMs: Date.now() - this.started }, t, width)];
     // An accession is a line of its own, with its copies under it, so a copy never reads as an accession.
@@ -547,7 +547,7 @@ export class Terminal {
     if (command === 'forget') {
       return [summary({ status: 'success', title: result.copy ? `A copy of ${number} forgotten` : `${number} forgotten`, durationMs: Date.now() - this.started }, t, width),
         ...card([['Name', clean(result.name)], ['Location', where(result.location)]], t, width, 2),
-        ...this.hint(result.copy ? `Its folder hasn't changed. ${number} has ${count(result.copies)} ${result.copies === 1 ? 'folder' : 'folders'} left.` : 'Its folder hasn\'t changed. If it\'s marked accession in a survey, it\'s waiting in `vestry intake` again.')];
+        ...this.hint(result.copy ? `Its folder hasn't changed. ${number} has ${count(result.copies)} ${result.copies === 1 ? 'folder' : 'folders'} left.` : 'Its folder hasn\'t changed. If it\'s marked accession in a survey, it\'s waiting in `arca intake` again.')];
     }
     return [summary({ status: 'success', title: `${number} edited`, durationMs: Date.now() - this.started }, t, width),
       ...card(([['Title', result.title ? clean(result.title) : 'none'], ['Description', result.description ? clean(result.description) : 'none']] as [string, string][]), t, width, 2)];
@@ -557,7 +557,7 @@ export class Terminal {
   error(command: string, failure: Failure) {
     // Cancelling is a choice, not a failure: said plainly.
     if (failure.details.cancelled) return this.log.info(clean(failure.message));
-    const next = failure.hint ?? (failure.exitCode === 2 ? (COMMANDS[command] ? `Run \`vestry ${command} --help\` for help.` : 'Run `vestry --help` to see the commands.') : undefined);
+    const next = failure.hint ?? (failure.exitCode === 2 ? (COMMANDS[command] ? `Run \`arca ${command} --help\` for help.` : 'Run `arca --help` to see the commands.') : undefined);
     this.stopActivity();
     this.log.emit({ level: 'error', kind: 'error', message: tildes(clean(failure.message)), error: { code: failure.code, exitCode: failure.exitCode },
       ...(next && { hint: { action: this.next(next) } }) });

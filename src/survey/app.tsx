@@ -280,7 +280,7 @@ function App({ session }: { session: Session }) {
     const folder = target.folder;
     if (target.type === 'folder' && folder.kind !== 'folder') {
       return say(folder.kind === 'bundle' ? 'A bundle is one row. o opens it.'
-        : folder.kind === 'mount' ? `Another drive. Survey it on its own: vestry survey ${pathArg(folder.path)}` : 'Can\'t read this folder.');
+        : folder.kind === 'mount' ? `Another drive. Survey it on its own: arca survey ${pathArg(folder.path)}` : 'Can\'t read this folder.');
     }
     const first = itemsOf(folder, measure)[0];
     if (!first) return say('This folder is empty');

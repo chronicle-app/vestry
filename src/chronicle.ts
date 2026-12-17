@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
-import { VestryError } from './errors.js';
+import { ArcaError } from './errors.js';
 
-// Chronicle reads the exports in a folder. Vestry runs its CLI and reads
+// Chronicle reads the exports in a folder. Arca runs its CLI and reads
 // the JSON it prints: scan finds each export and the source that reads it,
 // survey counts what one export holds.
 export interface Measure { key: string; label: string; value: number; unit?: 'bytes' | 'seconds' }
@@ -16,11 +16,11 @@ const kebab = (key: string) => key.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)
  * The last error Chronicle logged as JSON, with its hint, or its last line of
  * output. A Chronicle from before scan and survey doesn't know the command.
  */
-function failure(stderr: string, command: string): VestryError {
+function failure(stderr: string, command: string): ArcaError {
   const logged = stderr.split('\n').flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } }).filter(entry => entry?.level === 'error').at(-1);
-  if (logged?.error?.code === 'unknown-command') return new VestryError('CHRONICLE_OUTDATED', `This Chronicle has no ${command} command`, 4, {}, 'Update it with `npm install -g @chronicle.app/cli`, then try again.');
+  if (logged?.error?.code === 'unknown-command') return new ArcaError('CHRONICLE_OUTDATED', `This Chronicle has no ${command} command`, 4, {}, 'Update it with `npm install -g @chronicle.app/cli`, then try again.');
   const message = logged?.message ?? (stderr.trim().split('\n').at(-1) || 'Chronicle failed without a message.');
-  return new VestryError('CHRONICLE_FAILED', message, 6, logged?.error ? { chronicle: logged.error } : {}, logged?.hint?.action);
+  return new ArcaError('CHRONICLE_FAILED', message, 6, logged?.error ? { chronicle: logged.error } : {}, logged?.hint?.action);
 }
 function run(args: string[], signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -28,13 +28,13 @@ function run(args: string[], signal?: AbortSignal): Promise<string> {
     let stdout = '', stderr = '';
     child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
     child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
-    child.on('error', error => reject((error as NodeJS.ErrnoException).code === 'ENOENT' ? new VestryError('CHRONICLE_UNAVAILABLE', 'Chronicle isn\'t installed', 4, {}, install) : error));
+    child.on('error', error => reject((error as NodeJS.ErrnoException).code === 'ENOENT' ? new ArcaError('CHRONICLE_UNAVAILABLE', 'Chronicle isn\'t installed', 4, {}, install) : error));
     child.on('close', code => code === 0 ? resolve(stdout) : reject(failure(stderr, args[0])));
   });
 }
 function parse<T>(stdout: string): T {
   try { return JSON.parse(stdout) as T; }
-  catch { throw new VestryError('CHRONICLE_FAILED', 'Can\'t read what Chronicle printed', 6, {}, 'Update it with `npm install -g @chronicle.app/cli`, then try again.'); }
+  catch { throw new ArcaError('CHRONICLE_FAILED', 'Can\'t read what Chronicle printed', 6, {}, 'Update it with `npm install -g @chronicle.app/cli`, then try again.'); }
 }
 const quietly = ['--format', 'json', '--log-format', 'json', '--quiet'];
 
@@ -57,6 +57,6 @@ export async function surveyPath(path: string, signal?: AbortSignal): Promise<Su
 export async function surveyExport(source: string, strategy: string, input: string, options: Record<string, unknown>, signal?: AbortSignal): Promise<SurveyRow> {
   const flags = Object.entries(options).flatMap(([key, value]) => typeof value === 'boolean' ? [`--${value ? '' : 'no-'}${kebab(key)}`] : [`--${kebab(key)}`, String(value)]);
   const [row] = parse<SurveyRow[]>(await run(['survey', source, '--strategy', strategy, '--input', input, ...flags, ...quietly], signal));
-  if (!row) throw new VestryError('CHRONICLE_FAILED', `Chronicle found nothing for ${source} to count`, 6);
+  if (!row) throw new ArcaError('CHRONICLE_FAILED', `Chronicle found nothing for ${source} to count`, 6);
   return row;
 }

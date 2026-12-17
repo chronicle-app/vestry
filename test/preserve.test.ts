@@ -8,13 +8,13 @@ import { join } from 'node:path';
 import { cidOf } from '../src/preserve.js';
 import { canonical } from '../src/fs-util.js';
 
-// Porter isn't released, so these run only where it's linked into node_modules or VESTRY_PORTER names a built checkout.
-const porterAt = process.env.VESTRY_PORTER ? join(process.env.VESTRY_PORTER, 'dist/src/index.js') : 'node_modules/@chronicle.app/porter/dist/src/index.js';
+// Porter isn't released, so these run only where it's linked into node_modules or ARCA_PORTER names a built checkout.
+const porterAt = process.env.ARCA_PORTER ? join(process.env.ARCA_PORTER, 'dist/src/index.js') : 'node_modules/@chronicle.app/porter/dist/src/index.js';
 const withPorter = it.skipIf(!existsSync(porterAt));
 
 let root: string, home: string, drive: string, porter: string;
 beforeEach(async () => {
-  root = await canonical(await mkdtemp(join(tmpdir(), 'vestry-preserve-')));
+  root = await canonical(await mkdtemp(join(tmpdir(), 'arca-preserve-')));
   home = join(root, 'home'); drive = join(root, 'drive'); porter = join(root, 'porter');
   await mkdir(join(drive, 'School', 'year1'), { recursive: true });
   await writeFile(join(drive, 'School', 'year1', 'essay.txt'), 'essay one');
@@ -23,7 +23,7 @@ beforeEach(async () => {
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
 
-const run = (...args: string[]) => spawnSync(process.execPath, ['bin/vestry.js', ...args, '--home', home], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
+const run = (...args: string[]) => spawnSync(process.execPath, ['bin/arca.js', ...args, '--home', home], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
 const cli = (...args: string[]) => { const child = run(...args, '--json'); return { ...child, result: JSON.parse(child.stdout) }; };
 const preserve = (...args: string[]) => cli('preserve', ...args, '--porter', porter);
 const year = new Date().getFullYear();
@@ -60,7 +60,7 @@ withPorter('stops at a file that changed since it was fingerprinted, and puts in
   const stopped = preserve(`${year}.001`);
   expect(stopped.status).toBe(3);
   expect(stopped.result.error).toMatchObject({ code: 'FILES_CHANGED', problems: [{ path: 'year1/essay.txt', reason: 'changed' }] });
-  expect(stopped.result.error.hint).toContain('vestry accession');
+  expect(stopped.result.error.hint).toContain('arca accession');
   expect(cli('list').result.accessions).toMatchObject([{ preserved: 'no' }]);
   expect([...(await blobs(porter)).keys()]).toEqual([cidOf(sha256('notes'))]);
 

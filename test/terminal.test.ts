@@ -10,9 +10,9 @@ import { Terminal, colorEnabled } from '../src/terminal.js';
 // text it prints: wording and layout change freely. What is checked of
 // printed output is only what keeps a terminal safe and color where asked.
 let root: string;
-beforeEach(async () => { root = await canonical(await mkdtemp(join(tmpdir(), 'vestry-terminal-'))); });
+beforeEach(async () => { root = await canonical(await mkdtemp(join(tmpdir(), 'arca-terminal-'))); });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
-const cli = (args: string[], env: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, [resolve('bin/vestry.js'), ...args, '--home', join(root, 'home')], { cwd: root, encoding: 'utf8', env: { ...process.env, NO_COLOR: undefined, FORCE_COLOR: '0', ...env } });
+const cli = (args: string[], env: NodeJS.ProcessEnv = {}) => spawnSync(process.execPath, [resolve('bin/arca.js'), ...args, '--home', join(root, 'home')], { cwd: root, encoding: 'utf8', env: { ...process.env, NO_COLOR: undefined, FORCE_COLOR: '0', ...env } });
 const json = (args: string[]) => { const child = cli([...args, '--json']); return { ...child, result: JSON.parse(child.stdout) }; };
 const events = (args: string[]) => cli([...args, '--events']).stdout.trim().split('\n').map(line => JSON.parse(line));
 
@@ -33,7 +33,7 @@ it('answers help, an empty catalog, and mistakes with results a script can read'
   expect(error.result.error.code).toBe('INVALID_ARGUMENT');
   const typo = json(['lst']);
   expect(typo.status).toBe(2);
-  expect(typo.result.error.hint).toContain('`vestry list`');
+  expect(typo.result.error.hint).toContain('`arca list`');
   expect(json(['create', 'files']).result.error.code).toBe('INVALID_ARGUMENT');
 });
 

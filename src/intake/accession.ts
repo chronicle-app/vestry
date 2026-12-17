@@ -3,7 +3,7 @@ import { basename, join, resolve } from 'node:path';
 import { Catalog, type Accession, type Bag, type LeftOut, type ListedFile, type ListedFolder, type Sharing } from '../catalog/db.js';
 import { driveOf, onDrive, type Drive } from '../catalog/drives.js';
 import { availability, preservedOf } from '../accessions.js';
-import { VestryError, usage } from '../errors.js';
+import { ArcaError, usage } from '../errors.js';
 import { canonical, exists } from '../fs-util.js';
 import { homePath, type Context } from '../home.js';
 import { count, pathArg, plural, tilde } from '../output/index.js';
@@ -163,10 +163,10 @@ export function compareWith(examined: Examined, recorded: Examined, accession: {
 }
 
 /** The files a folder's fingerprinting couldn't read, as the error that stops an accession. */
-export function unreadError(examined: Examined): VestryError {
+export function unreadError(examined: Examined): ArcaError {
   const unread = examined.read.unread, [first] = unread, rest = unread.length - 1;
-  return new VestryError('FILES_UNREAD', `${count(unread.length)} ${plural('files', unread.length)} couldn't be read`, 4, { unread },
-    `${first.path} ${SAYS[first.reason]}${rest ? `, and ${count(rest)} more ${rest === 1 ? 'file' : 'files'} too` : ''}. Fix ${rest ? 'them' : 'it'} and run this again, or leave ${rest ? 'them' : 'it'} out: \`vestry accession ${pathArg(examined.path)} --leave-out\``);
+  return new ArcaError('FILES_UNREAD', `${count(unread.length)} ${plural('files', unread.length)} couldn't be read`, 4, { unread },
+    `${first.path} ${SAYS[first.reason]}${rest ? `, and ${count(rest)} more ${rest === 1 ? 'file' : 'files'} too` : ''}. Fix ${rest ? 'them' : 'it'} and run this again, or leave ${rest ? 'them' : 'it'} out: \`arca accession ${pathArg(examined.path)} --leave-out\``);
 }
 
 /**
@@ -256,7 +256,7 @@ export async function accessionFolder(input: string, context: Context & { title?
 type Preserved = 'yes' | 'local' | 'no';
 export async function listAccessions(context: Context & { offline?: boolean } = {}): Promise<(Accession & { availability: string; preserved: Preserved; copies: number })[]> {
   const home = homePath(context.home);
-  if (!await exists(join(home, 'vestry-catalog.sqlite'))) return [];
+  if (!await exists(join(home, 'arca-catalog.sqlite'))) return [];
   const catalog = Catalog.open(home);
   try {
     const copies = catalog.copies();

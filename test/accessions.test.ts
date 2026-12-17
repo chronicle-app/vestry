@@ -8,7 +8,7 @@ import { canonical } from '../src/fs-util.js';
 
 let root: string, home: string, folder: string;
 beforeEach(async () => {
-  root = await canonical(await mkdtemp(join(tmpdir(), 'vestry-accessions-')));
+  root = await canonical(await mkdtemp(join(tmpdir(), 'arca-accessions-')));
   home = join(root, 'home'); folder = join(root, 'drive', 'Letters');
   await mkdir(join(folder, '1999'), { recursive: true });
   await writeFile(join(folder, '1999', 'march.txt'), 'Dear all, march');
@@ -16,7 +16,7 @@ beforeEach(async () => {
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
-const run = (...args: string[]) => spawnSync(process.execPath, ['bin/vestry.js', ...args, '--home', home], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
+const run = (...args: string[]) => spawnSync(process.execPath, ['bin/arca.js', ...args, '--home', home], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
 const cli = (...args: string[]) => { const child = run(...args, '--json'); return { ...child, result: JSON.parse(child.stdout) }; };
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 /** A bag made by hand, as another tool would: a declaration, a payload, and a SHA-256 manifest of it. */
@@ -41,7 +41,7 @@ it('shows an accession by number or path, and edits its title and description', 
 
   const unknown = cli('show', '2001.009');
   expect(unknown.status).toBe(4);
-  expect(unknown.result.error).toMatchObject({ code: 'REFERENCE_UNAVAILABLE', hint: expect.stringContaining('`vestry list`') });
+  expect(unknown.result.error).toMatchObject({ code: 'REFERENCE_UNAVAILABLE', hint: expect.stringContaining('`arca list`') });
 });
 
 it('forgets an accession without changing its folder, and never gives its number out again', async () => {
@@ -124,7 +124,7 @@ it('brings a catalog from when an accession was one folder to one with copies', 
   const { DatabaseSync } = await import('node:sqlite');
   const tip = 'vestry-folder-v1:sha256:aa', old = 'vestry-folder-v1:sha256:bb', store = join(root, 'porter'), at = '2026-01-02T03:04:05.000Z';
   await mkdir(home, { recursive: true });
-  const db = new DatabaseSync(join(home, 'vestry-catalog.sqlite'));
+  const db = new DatabaseSync(join(home, 'arca-catalog.sqlite'));
   db.exec(`
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('schemaVersion', '1');
     CREATE TABLE drives (id TEXT PRIMARY KEY, name TEXT NOT NULL, mount TEXT NOT NULL, kind TEXT NOT NULL, seen_at TEXT NOT NULL);
@@ -159,4 +159,27 @@ it('brings a catalog from when an accession was one folder to one with copies', 
   ]);
   // Opened again, it's left as it is.
   expect(cli('list').result.accessions).toHaveLength(1);
+});
+
+it('moves the catalog from the Vestry folder to the Arca one the first time it runs, and only then', async () => {
+  // A home of its own, so the catalog's default folder is inside the test's.
+  const user = join(root, 'user'), data = process.platform === 'darwin' ? join(user, 'Library/Application Support') : join(user, 'share');
+  const [from, to] = process.platform === 'darwin' ? [join(data, 'Vestry'), join(data, 'Arca')] : [join(data, 'vestry'), join(data, 'arca')];
+  const taken = cli('accession', folder).result;
+  await mkdir(data, { recursive: true });
+  await rename(home, from);
+  await rename(join(from, 'arca-catalog.sqlite'), join(from, 'vestry-catalog.sqlite'));
+
+  const env = { ...process.env, TZ: 'UTC', HOME: user, XDG_DATA_HOME: join(user, 'share') };
+  const list = () => spawnSync(process.execPath, ['bin/arca.js', 'list', '--events'], { encoding: 'utf8', env }).stdout.trim().split('\n').map(line => JSON.parse(line));
+  const first = list();
+  expect(first.find(event => event.phase === 'moved')).toMatchObject({ type: 'progress', from, to });
+  expect(first.at(-1).result.accessions).toMatchObject([{ number: taken.number }]);
+  expect(await lstat(from).catch(() => undefined)).toBeUndefined();
+  expect((await lstat(join(to, 'arca-catalog.sqlite'))).isFile()).toBe(true);
+  expect(await lstat(join(to, 'vestry-catalog.sqlite')).catch(() => undefined)).toBeUndefined();
+
+  const again = list();
+  expect(again.find(event => event.phase === 'moved')).toBeUndefined();
+  expect(again.at(-1).result.accessions).toMatchObject([{ number: taken.number }]);
 });

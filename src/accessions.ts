@@ -4,7 +4,7 @@ import { lstat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Catalog, type Accession, type Check, type Copy, type Fingerprint } from './catalog/db.js';
 import { driveOf, onDrive } from './catalog/drives.js';
-import { VestryError, conflict, usage } from './errors.js';
+import { ArcaError, conflict, usage } from './errors.js';
 import { canonical, exists } from './fs-util.js';
 import { homePath, type Context } from './home.js';
 import { count, pathArg, plural, tilde } from './output/index.js';
@@ -21,8 +21,8 @@ const isNumber = (ref: string) => /^\d{4}\.\d+$/.test(ref);
  */
 export async function withAccession<T>(ref: string, context: Context, work: (accession: Accession, catalog: Catalog, named?: Copy) => Promise<T>): Promise<T> {
   const home = homePath(context.home);
-  const missing = () => new VestryError('REFERENCE_UNAVAILABLE', isNumber(ref) ? `No accession ${ref}` : `${tilde(resolve(ref))} isn't an accession`, 4, {}, 'Run `vestry list` to see your accessions.');
-  if (!await exists(join(home, 'vestry-catalog.sqlite'))) throw missing();
+  const missing = () => new ArcaError('REFERENCE_UNAVAILABLE', isNumber(ref) ? `No accession ${ref}` : `${tilde(resolve(ref))} isn't an accession`, 4, {}, 'Run `arca list` to see your accessions.');
+  if (!await exists(join(home, 'arca-catalog.sqlite'))) throw missing();
   const catalog = Catalog.open(home);
   try {
     let accession: Accession | undefined, named: Copy | undefined;
@@ -34,7 +34,7 @@ export async function withAccession<T>(ref: string, context: Context, work: (acc
       named = catalog.copies().find(copy => copy.kind === 'folder' && copy.location === path);
       accession = named && catalog.accession(named.number);
       if (!accession && (await lstat(path).catch(() => undefined))?.isDirectory()) {
-        throw new VestryError('REFERENCE_UNAVAILABLE', `${tilde(path)} isn't an accession`, 4, {}, `To take it in: \`vestry accession ${pathArg(path)}\``);
+        throw new ArcaError('REFERENCE_UNAVAILABLE', `${tilde(path)} isn't an accession`, 4, {}, `To take it in: \`arca accession ${pathArg(path)}\``);
       }
     }
     if (!accession) throw missing();
@@ -65,8 +65,8 @@ export function preservedOf(accession: Accession, copies: Copy[]): 'yes' | 'loca
 /** A folder copy, once it's known to be there and on the drive it was recorded on. */
 export async function folderOf(accession: Accession, catalog: Catalog, copy: Copy): Promise<string> {
   const state = await copyAvailability(copy, catalog.mounts());
-  if (state === 'unplugged') throw new VestryError('REFERENCE_UNAVAILABLE', `${accession.number} is on ${copy.driveName}, which isn't plugged in`, 4, {}, `Plug in ${copy.driveName}, then run this again.`);
-  if (state === 'missing') throw new VestryError('REFERENCE_UNAVAILABLE', `${accession.number}'s folder isn't there: ${tilde(copy.location)}`, 4, {}, 'If it moved, move it back, then run this again.');
+  if (state === 'unplugged') throw new ArcaError('REFERENCE_UNAVAILABLE', `${accession.number} is on ${copy.driveName}, which isn't plugged in`, 4, {}, `Plug in ${copy.driveName}, then run this again.`);
+  if (state === 'missing') throw new ArcaError('REFERENCE_UNAVAILABLE', `${accession.number}'s folder isn't there: ${tilde(copy.location)}`, 4, {}, 'If it moved, move it back, then run this again.');
   const drive = await driveOf(copy.location);
   if (drive.id !== copy.drive) throw conflict(`${tilde(copy.location)} is on ${drive.name} now, not ${copy.driveName}`, `Plug in ${copy.driveName}, then run this again.`);
   return copy.location;
@@ -79,7 +79,7 @@ export async function folderOf(accession: Accession, catalog: Catalog, copy: Cop
  */
 export async function sourceOf(accession: Accession, catalog: Catalog, named?: Copy): Promise<Copy> {
   const current = named ? [named] : catalog.copies(accession.number).filter(copy => copy.kind === 'folder' && copy.tip === accession.tip), mounts = catalog.mounts();
-  if (!current.length) throw new VestryError('REFERENCE_UNAVAILABLE', `No folder holds ${accession.number} as it is now`, 4, {}, `Run \`vestry show ${accession.number}\` to see its copies.`);
+  if (!current.length) throw new ArcaError('REFERENCE_UNAVAILABLE', `No folder holds ${accession.number} as it is now`, 4, {}, `Run \`arca show ${accession.number}\` to see its copies.`);
   let copy = current[0];
   for (const candidate of current) if (await copyAvailability(candidate, mounts) === 'available') { copy = candidate; break; }
   await folderOf(accession, catalog, copy);

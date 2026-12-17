@@ -3,12 +3,12 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { copyAvailability } from './accessions.js';
 import { Catalog, type Accession, type Copy } from './catalog/db.js';
-import { VestryError, usage } from './errors.js';
+import { ArcaError, usage } from './errors.js';
 import { homePath, type Context } from './home.js';
 import { count, pathArg, plural, tilde } from './output/index.js';
 
 // The parts of @chronicle.app/porter this uses. Porter isn't released, so it's
-// loaded when `preserve` runs and Vestry builds and works without it.
+// loaded when `preserve` runs and Arca builds and works without it.
 interface PorterBlobs {
   put(source: Uint8Array | AsyncIterable<Uint8Array>, options?: { expect?: string }): Promise<{ cid: string; size: number }>;
   get(cid: string): Promise<{ stream: AsyncIterable<Uint8Array>; size: number } | undefined>;
@@ -27,15 +27,15 @@ interface PorterLib {
   Replicator: new (local: PorterBlobs, remotes: { name: string; store: unknown }[], options?: { concurrency?: number }) => { runOnce(): Promise<{ uploaded: number; failed: number; paused: string[] }> };
 }
 
-/** Porter, from Vestry's own modules, or from the built checkout `VESTRY_PORTER` names. */
+/** Porter, from Arca's own modules, or from the built checkout `ARCA_PORTER` names. */
 export async function loadPorter(): Promise<PorterLib> {
-  const checkout = process.env.VESTRY_PORTER;
+  const checkout = process.env.ARCA_PORTER;
   const from = checkout ? pathToFileURL(join(resolve(checkout), 'dist', 'src', 'index.js')).href : '@chronicle.app/porter';
   try { return await import(from) as PorterLib; }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ERR_MODULE_NOT_FOUND') throw error;
-    throw new VestryError('PORTER_MISSING', checkout ? `Porter isn't built at ${tilde(checkout)}` : 'Porter isn\'t installed', 4, {},
-      checkout ? 'Run `npm run build` in that checkout.' : 'It isn\'t released yet. Set `VESTRY_PORTER` to a built checkout of it.');
+    throw new ArcaError('PORTER_MISSING', checkout ? `Porter isn't built at ${tilde(checkout)}` : 'Porter isn\'t installed', 4, {},
+      checkout ? 'Run `npm run build` in that checkout.' : 'It isn\'t released yet. Set `ARCA_PORTER` to a built checkout of it.');
   }
 }
 
@@ -79,7 +79,10 @@ export function remoteWith(cids: string[], porter: PorterStore): string | undefi
   return tiers && [...tiers].sort()[0];
 }
 
-/** What a tip's files are, as one blob: enough to rebuild the folder from Porter alone. The same tip always makes the same blob. */
+/**
+ * What a tip's files are, as one blob: enough to rebuild the folder from Porter alone. The same tip always makes the same blob,
+ * so its format keeps the name it had when Arca was Vestry.
+ */
 export const manifestOf = (tip: string, files: File[]) => Buffer.from(JSON.stringify({ format: 'vestry-tip-v1', tip, files: files.map(({ path, size, sha256 }) => ({ path, size, sha256 })) }) + '\n');
 
 /** Run `work` over `items`, a few at a time. */
@@ -149,18 +152,18 @@ export async function preserve(number: string | undefined, context: Context & { 
   let porter: PorterStore | undefined;
   try {
     const one = number === undefined ? undefined : catalog.accession(number);
-    if (number !== undefined && !one) throw usage(`No accession numbered ${number}`, 'Run `vestry list` to see the accessions.');
+    if (number !== undefined && !one) throw usage(`No accession numbered ${number}`, 'Run `arca list` to see the accessions.');
     porter = await lib.Porter.open({ root: context.porter && resolve(context.porter) });
     const store = porter.root, accessions: Deposited[] = [];
     for (const a of one ? [one] : catalog.accessions()) {
       if (one || !catalog.copies(a.number).some(copy => copy.kind === 'remote' && copy.drive === store && copy.tip === a.tip)) accessions.push(await depositOne(a, catalog.tipFiles(a.tip), porter, catalog, context));
     }
     const [only] = accessions;
-    if (one && only.status === 'unplugged') throw new VestryError('RESOURCE_UNAVAILABLE', `${only.number}'s folder isn't there: ${tilde(only.path)}`, 4, { number: only.number, path: only.path }, `Plug in ${one.driveName}, then run this again.`);
+    if (one && only.status === 'unplugged') throw new ArcaError('RESOURCE_UNAVAILABLE', `${only.number}'s folder isn't there: ${tilde(only.path)}`, 4, { number: only.number, path: only.path }, `Plug in ${one.driveName}, then run this again.`);
     if (one && only.problems) {
       const [first] = only.problems, rest = only.problems.length - 1, also = rest ? `, and ${count(rest)} more ${plural('files', rest)} too` : '';
-      throw new VestryError('FILES_CHANGED', `${count(only.problems.length)} ${plural('files', only.problems.length)} changed since ${only.number} was fingerprinted`, 3, { number: only.number, problems: only.problems },
-          `${first.path} ${first.reason === 'missing' ? 'is gone' : 'doesn\'t match its fingerprint'}${also}. Run \`vestry accession ${pathArg(only.path)}\` to take the folder in as it is now, then preserve it again.`);
+      throw new ArcaError('FILES_CHANGED', `${count(only.problems.length)} ${plural('files', only.problems.length)} changed since ${only.number} was fingerprinted`, 3, { number: only.number, problems: only.problems },
+          `${first.path} ${first.reason === 'missing' ? 'is gone' : 'doesn\'t match its fingerprint'}${also}. Run \`arca accession ${pathArg(only.path)}\` to take the folder in as it is now, then preserve it again.`);
     }
     let mirror: Record<string, unknown> | undefined;
     if (context.mirror) {

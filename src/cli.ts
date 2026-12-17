@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { canonical } from './fs-util.js';
-import { homePath, type Context } from './home.js';
-import { VestryError, diagnostic, usage } from './errors.js';
+import { homePath, moveVestryHome, type Context } from './home.js';
+import { ArcaError, diagnostic, usage } from './errors.js';
 import { Terminal, type ColorMode } from './terminal.js';
 import { editAccession, forgetAccession, showAccession } from './accessions.js';
 import { check } from './check.js';
@@ -11,23 +11,23 @@ import { openSurvey, surveyResult } from './survey/index.js';
 import { accessionFolder, fingerprintFolders, listAccessions } from './intake/accession.js';
 import { intakeQueue } from './intake/queue.js';
 
-const help = `vestry — take in your files, check them, and preserve them
+const help = `arca — take in your files, check them, and preserve them
 
 Usage:
-  vestry survey DIR [--refresh]
-  vestry intake [DIR] [--fingerprint]
-  vestry accession DIR [--title TEXT] [--description TEXT] [--leave-out]
-  vestry list
-  vestry show ACCESSION
-  vestry edit ACCESSION [--title TEXT] [--description TEXT]
-  vestry check [ACCESSION] [--full]
-  vestry count ACCESSION [--find]
-  vestry preserve [ACCESSION] [--porter DIR] [--mirror DIR]
-  vestry store [ACCESSION] [--porter DIR]
-  vestry forget ACCESSION
+  arca survey DIR [--refresh]
+  arca intake [DIR] [--fingerprint]
+  arca accession DIR [--title TEXT] [--description TEXT] [--leave-out]
+  arca list
+  arca show ACCESSION
+  arca edit ACCESSION [--title TEXT] [--description TEXT]
+  arca check [ACCESSION] [--full]
+  arca count ACCESSION [--find]
+  arca preserve [ACCESSION] [--porter DIR] [--mirror DIR]
+  arca store [ACCESSION] [--porter DIR]
+  arca forget ACCESSION
 
 Options:
-  --home DIR       Optional Vestry records directory (default: platform app-data folder)
+  --home DIR       Optional Arca records directory (default: platform app-data folder)
   --json           One versioned result on stdout
   --events         Versioned NDJSON progress and final result (excludes --json)
   --color MODE     auto, always, never (default: auto; respects NO_COLOR)
@@ -36,7 +36,7 @@ Options:
   --help, -h       Show help
 
 survey maps a folder's sizes and lets you mark each place take in, unsure,
-ignore, or dispose later. Marks and notes are kept in Vestry records; nothing on disk changes.
+ignore, or dispose later. Marks and notes are kept in Arca records; nothing on disk changes.
 intake lists the folders marked take in or unsure in every survey. accession
 fingerprints a folder's files and records them in the catalog under an accession number.
 A BagIt bag is taken in like any other folder, and its manifest is compared with the fingerprints.
@@ -77,7 +77,7 @@ function closest(typed: string): string | undefined {
 function parseFailure(error: NodeJS.ErrnoException, args: string[]) {
   const option = /'(?:-\w, )?(-[^' ]+)/.exec(error.message)?.[1];
   const command = args.find(arg => Object.hasOwn(allowed, arg));
-  const flags = command ? `Run \`vestry ${command} --help\` to see its flags.` : 'Run `vestry --help` to see the flags.';
+  const flags = command ? `Run \`arca ${command} --help\` to see its flags.` : 'Run `arca --help` to see the flags.';
   if (error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION' && option) return usage(`Unknown flag ${option}`, flags);
   if (error.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' && option) return usage(error.message.includes('does not take') ? `${option} doesn't take a value` : `${option} needs a value`, flags);
   return usage(error.message);
@@ -89,7 +89,7 @@ export async function main(args: string[]): Promise<number> {
   let lastActivityEvent = 0;
   let json = args.includes('--json'), events = args.includes('--events') && !json;
   const controller = new AbortController();
-  const interrupt = () => controller.abort(new VestryError('INTERRUPTED', 'Interrupted', 130, {}, 'Fingerprints read so far are kept. Run it again to pick up where it stopped.'));
+  const interrupt = () => controller.abort(new ArcaError('INTERRUPTED', 'Interrupted', 130, {}, 'Fingerprints read so far are kept. Run it again to pick up where it stopped.'));
   process.on('SIGINT', interrupt); process.on('SIGTERM', interrupt);
   const emit = (type: string, data: Record<string, unknown>) => console.log(JSON.stringify({ schemaVersion: 1, type, ...data }));
   try {
@@ -117,13 +117,13 @@ export async function main(args: string[]): Promise<number> {
     const [command, ...inputs] = positionals;
     if (!Object.hasOwn(allowed, command ?? '')) {
       const near = command ? closest(command) : undefined;
-      throw usage(command ? `Unknown command ${command}` : 'No command given', near ? `Did you mean \`vestry ${near}\`?` : 'Run `vestry --help` to see the commands.');
+      throw usage(command ? `Unknown command ${command}` : 'No command given', near ? `Did you mean \`arca ${near}\`?` : 'Run `arca --help` to see the commands.');
     }
-    for (const flag of Object.keys(values)) if (!common.includes(flag) && !allowed[command].includes(flag)) throw usage(`${command} doesn't take --${flag}`, `Run \`vestry ${command} --help\` to see its flags.`);
+    for (const flag of Object.keys(values)) if (!common.includes(flag) && !allowed[command].includes(flag)) throw usage(`${command} doesn't take --${flag}`, `Run \`arca ${command} --help\` to see its flags.`);
     const thing = takes[command] ?? 'accession';
     if (none.includes(command) ? inputs.length : optional.includes(command) ? inputs.length > 1 : inputs.length !== 1) {
       throw usage(none.includes(command) ? `${command} takes no arguments` : inputs.length ? `${command} takes one ${thing}` : `${command} needs ${/^[aeiou]/i.test(thing) ? 'an' : 'a'} ${thing}`,
-        `Run \`vestry ${command} --help\` to see what it takes.`);
+        `Run \`arca ${command} --help\` to see what it takes.`);
     }
     if (command === 'survey' && !json && !events && !(process.stdin.isTTY && process.stderr.isTTY)) throw usage('survey needs a terminal', 'Use `--json` to print the totals and choices instead.');
     const context: Context = { home: values.home, signal: controller.signal,
@@ -133,6 +133,13 @@ export async function main(args: string[]): Promise<number> {
         else if (!json && !events) terminal.activity(message, bytes, total);
       },
     };
+    // Arca was Vestry: its catalog moves to Arca's folder the first time it runs.
+    const moved = values.home ? undefined : await moveVestryHome();
+    if (moved) {
+      const message = `Moved your catalog from ${moved.from} to ${moved.to}`;
+      if (events) emit('progress', { command, phase: 'moved', message, ...moved });
+      else terminal.warn(message, 'Vestry is now called Arca.');
+    }
     if (events && !values.quiet) emit('progress', { command, phase: 'started' });
     else if (!json && !events && !values.quiet && !['list', 'show', 'edit', 'forget', 'store'].includes(command) && !(command === 'intake' && !values.fingerprint)) {
       terminal.start(`${command}${positionals[1] ? ` ${positionals[1]}` : ''}`);
